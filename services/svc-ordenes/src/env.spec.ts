@@ -42,9 +42,10 @@ describe("file-backed environment secrets", () => {
     expect(resolved.ADMIN_API_KEY).toBe("admin-key-from-file");
     expect(resolved.JWT_SECRET).toBe("jwt-secret-from-file-123456");
     expect(resolved.REDIS_PASSWORD).toBe("redis-secret-from-file");
-    expect(validateEnv({ ...resolved, NODE_ENV: "production" }).REDIS_PASSWORD).toBe(
-      "redis-secret-from-file"
-    );
+    expect(
+      validateEnv({ ...resolved, ADMIN_API_KEY: "a".repeat(32), NODE_ENV: "production" })
+        .REDIS_PASSWORD
+    ).toBe("redis-secret-from-file");
   });
 
   it("fails clearly when a configured secret file cannot be read", () => {
