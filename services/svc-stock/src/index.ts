@@ -23,6 +23,7 @@ import {
   startMetricsUpdater,
 } from "@erp/metrics";
 import { initTracing, shutdownTracing } from "@erp/tracing";
+import { isShuttingDown, setShuttingDown } from "./state.js";
 import { requireAdmin } from "./plugins/auth.js";
 
 const PORT = Number(process.env.PORT ?? 3003);
@@ -187,11 +188,10 @@ bootstrap().catch((err) => {
   process.exit(1);
 });
 
-export let isShuttingDown = false;
 
 async function gracefulShutdown(signal: string): Promise<void> {
   if (isShuttingDown) return;
-  isShuttingDown = true;
+  setShuttingDown(true);
   logger.info(`[shutdown] ${signal} received — draining (10s timeout)`);
   const timeout = setTimeout(() => {
     logger.error("[shutdown] forced exit after 10s");
