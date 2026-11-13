@@ -61,15 +61,16 @@ Se evaluó cómo pasar de `SSE + logs` a 3 pilares (metrics, traces, logs) con S
 
 ### d) Stack observabilidad (F6.4)
 
-- **`docker-compose.observability.yml`** (perfil `observability`, red `erp-internal` externa):
+- **`docker-compose.observability.yml`** (overlay de la red `erp-internal` del base; no crea un proyecto aparte):
   - `prometheus:2.50` (9090, `prometheus.yml` scrapea `/metrics` de `svc-*` cada 15s, `rules.yml`).
-  - `grafana:10.4` (3005:3000, `GF_SECURITY_ADMIN_*`, volúmenes `provisioning` + `dashboards`).
+  - `grafana:10.4` (`127.0.0.1:3005:3000`, `GF_SECURITY_ADMIN_PASSWORD` obligatoria, volúmenes `provisioning` + `dashboards`).
   - `loki:2.9` (3100, `loki.yml` filesystem, 24h).
-  - `tempo:2.4` (3200,4317,4318, `tempo.yml` local + OTLP receivers + `metrics_generator` → Prometheus).
-  - `otel-collector:0.100` (4317,4318,8889, `otel-collector.yml` batch → `otlp/tempo` + `prometheus` + `logging`).
+  - `tempo:2.4` (`127.0.0.1:3200`, OTLP interno 4317, retención 24h, `tempo.yml` local + `metrics_generator` → Prometheus).
+  - `otel-collector:0.100` (`127.0.0.1:4317/4318/8889`, `otel-collector.yml` batch → `otlp/tempo` + `prometheus` + `logging`).
+  - `alertmanager:0.27` (`127.0.0.1:9093`, receiver local, reglas `up==0`/`absent`).
   - Healthchecks (`wget --spider`) y `depends_on`.
 - **`observability/prometheus/prometheus.yml`:** `scrape_configs` para `svc-productos:3001`, `svc-ordenes:3002`, `svc-stock:3003`, `svc-obs:3004` (`/metrics`), `otel-collector:8889`, `prometheus:9090`.
-- **`observability/otel-collector/otel-collector.yml`:** receivers `otlp` (gRPC/HTTP), processors `batch,resourcedetection,attributes`, exporters `otlp/tempo, prometheus, logging`, `connectors spanmetrics`.
+- **`observability/otel-collector/otel-collector.yml`:** receivers `otlp` (gRPC/HTTP), processors `batch,resourcedetection`, exporters `otlp/tempo, prometheus, logging`, `connectors spanmetrics`.
 
 ### e) Dashboards (F6.5)
 
@@ -91,8 +92,8 @@ Se evaluó cómo pasar de `SSE + logs` a 3 pilares (metrics, traces, logs) con S
 
 ### g) Docs y DX (F6.7)
 
-- **`docs/slo.md`** define SLOs: `99.9% confirmación <5s`, `99% SSE entrega <1s`, `event_bus_lag <1s p95`, `outbox_pending <10 p95`, `http p95 <500ms`, `DLQ <1%`.
-- **`README.md:157`** sección `Observabilidad` actualizada con `GET /metrics` y `docker compose -f docker-compose.observability.yml up`.
+- **`docs/slo.md`** define SLOs reales: `http p95 <500ms`, `outbox_lag_seconds <1s`, `outbox_pending <10`, `DLQ <1%`; confirmación y SSE se miden con k6. `sla_warnings_total` queda pendiente de instrumentar.
+- **`README.md`** sección `Observabilidad` actualizada con `GET /metrics` por servicio y `docker compose -f docker-compose.yml -f docker-compose.observability.yml up`.
 - **`packages/env`** añade `OTEL_*` vars, `.env.example` documenta `OTEL_EXPORTER_OTLP_ENDPOINT` y `OTEL_ENABLED`.
 
 ---
@@ -103,10 +104,9 @@ Se evaluó cómo pasar de `SSE + logs` a 3 pilares (metrics, traces, logs) con S
 
 - `curl localhost:3001/metrics | grep http_requests_total` → RED visible; `prometheus:9090/targets` muestra 4 up.
 - `grafana:3005` muestra `erp-overview` con `order_confirmation_latency_seconds p95 <2s`
-  (medido con `k6` 50 VUs) y `event_bus_lag <1s`; `admin/admin` solo aplica al Compose base de
-  demostración, mientras producción usa el overlay de secretos.
-- `tempo:3200` + `grafana Explore > Tempo` muestra trace `POST /api/v1/ordenes` → `order.created` → `stock.reservado` → `order.confirmed` con `traceId` propagado vía `traceparent` (OTEL auto).
-- Logs JSON con `correlationId` en `loki:3100` (`{service="svc-obs"} |= "order.created" | json`) y en `stdout` (`{"level":"info","service":"svc-obs","correlationId":"...","msg":"event published"}`).
+  (medido con `k6` 50 VUs) y `outbox_lag_seconds <1s`; Grafana no tiene `admin/admin`: exige `GRAFANA_ADMIN_PASSWORD` (o el secreto externo).
+- `tempo:3200` + `grafana Explore > Tempo` muestra trace `POST /api/v1/ordenes` → `orden.creada` → `stock.reservado` → `orden.confirmada` con `traceId` propagado vía `traceparent` (OTEL auto).
+- Logs JSON con `correlationId` en `loki:3100` (`{service="svc-obs"} |= "orden.creada" | json`) y en `stdout` (`{"level":"info","service":"svc-obs","correlationId":"...","msg":"event published"}`).
 - `GET /metrics` sin auth permite scraper interno sin exponer `/admin`.
 
 **Negativas:**

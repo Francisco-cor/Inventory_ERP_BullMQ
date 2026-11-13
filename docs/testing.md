@@ -1,222 +1,173 @@
-# Testing — Pirámide de tests (Fase 7)
+# Testing — pirámide real del repositorio
 
-Cómo ejecutar cada nivel localmente. Todos los comandos asumen `npm ci` ya ejecutado.
+Comandos verificados contra este árbol. Todos asumen `npm ci` y Node 22 (`.nvmrc`).
 
----
-
-## 1. Unit (vitest, <5s, 80% coverage)
-
-**Qué:** Lógica de dominio pura (`orden.statemachine`, `producto.schema`, `orden.schema`).
-
-**Dónde:** `services/*/src/domain/*.spec.ts`, `vitest.config.ts` por servicio.
+Los paquetes compartidos (`@erp/shared-types`, `logger`, `env`, `resilience`, `auth`,
+`db-migrate`, `metrics`, `tracing`, `event-bus`) deben estar compilados antes de los tests:
+varios specs importan sus `dist/`.
 
 ```bash
-# Todos los workspaces
-npm run test --workspaces --if-present
-# Uno solo
-npm run test --workspace=@erp/svc-ordenes
-npm run test --workspace=@erp/svc-productos -- --run src/domain/producto.schema.spec.ts
-
-# Coverage (v8, thresholds 80%)
-npm run test:coverage --workspace=@erp/svc-ordenes
-# o
-npm run test --workspace=@erp/svc-ordenes -- --coverage
-
-# Watch
-npm run test:watch --workspace=@erp/svc-ordenes
-```
-
-**Criterio:** `lines|branches|functions|statements >=80%` en `src/domain`. Si baja, `vitest` falla y CI bloquea PR.
-
-**Ejemplo output:**
-
-```
-✓ src/domain/orden.statemachine.spec.ts (7 tests)
-✓ src/domain/orden.schema.spec.ts (6 tests)
-✓ src/domain/producto.schema.spec.ts (12 tests)
-Coverage: 92% lines, 88% branches
+npm run build:packages   # orden de dependencias
 ```
 
 ---
 
-## 2. Integration (testcontainers, ~10s, requiere Docker)
+## 1. Unit + contract (Vitest, sin Docker)
 
-**Qué:** `isAlreadyProcessed` dentro/fuera de tx, `SAVEPOINT`, `FOR UPDATE`, `SKIP LOCKED`.
+**Qué:** lógica de dominio, schemas, auth/env/resilience y contrato de eventos.
 
-**Dónde:** `services/*/test/integration/consumer.spec.ts` (3 archivos), `PostgreSqlContainer` `postgres:16-alpine`.
+**Dónde:** `services/*/src/**/*.spec.ts` y `tests/contract/*.spec.ts`.
 
 ```bash
-# Requiere Docker daemon (docker ps debe responder)
-docker ps
+# Los 4 servicios + contract (build de paquetes incluido)
+npm run test:unit
 
-# Todos los integration
-npm run test --workspace=@erp/svc-ordenes -- --run test/integration
-npm run test --workspace=@erp/svc-stock -- --run test/integration
-npm run test --workspace=@erp/svc-productos -- --run test/integration
+# Por servicio
+npm run test:unit --workspace=@erp/svc-ordenes    # 37 tests / 8 archivos
+npm run test:unit --workspace=@erp/svc-productos  # 15 tests / 2 archivos
+npm run test:unit --workspace=@erp/svc-stock      #  4 tests / 1 archivo
+npm run test:unit --workspace=@erp/svc-obs        #  3 tests / 1 archivo
 
-# Uno solo con logs
-npm run test --workspace=@erp/svc-ordenes -- --run test/integration/consumer.spec.ts --reporter=verbose
+# Contract (7 tests, sin broker Pact)
+npm --workspace=@erp/contract-tests test
 ```
 
-**Sin Docker:** los tests se skipean automáticamente si `PostgreSqlContainer` no puede iniciar (CI siempre tiene Docker).
+Total actual: **59 unit tests + 7 contract tests = 66**, sin `skip` ni `todo`.
 
-**Qué verifica:**
+### Coverage
 
-- `svc-ordenes`: `isAlreadyProcessed` dentro de `BEGIN` → `COMMIT` idempotente, `SAVEPOINT` rollback no deja marca, fuera de tx no pierde evento.
-- `svc-stock`: `FOR UPDATE` decrementa, segundo intento idempotente no doble reserva, concurrent `FOR UPDATE` no deadlock.
-- `svc-productos`: `outbox` `SKIP LOCKED` permite 2 relays concurrentes sin duplicar.
+`vitest.config.ts` de cada servicio define `lines|branches|functions|statements >= 80`.
+El CI ejecuta los unit tests con `--coverage` y exige los 4 `lcov.info`.
+
+```bash
+npm run test:unit --workspace=@erp/svc-ordenes -- --coverage
+npm run test:unit --workspace=@erp/svc-stock -- --coverage
+npm run test:unit --workspace=@erp/svc-obs -- --coverage
+
+# svc-productos: el único hueco es la rama `unidad === null` de
+# src/domain/producto-event.ts. Otra rama añadirá ese test; mientras tanto el
+# CI baja SOLO branches a 75 (el resto sigue en 80). Al añadir el test, quitar
+# el override y volver a 80.
+npm run test:unit --workspace=@erp/svc-productos -- --coverage \
+  --coverage.thresholds.branches=75
+```
 
 ---
 
-## 3. Contract (pact-like, sin broker, <2s)
+## 2. Integration (testcontainers, requiere Docker)
 
-**Qué:** `producto.creado` payload Zod + `CURRENT_SCHEMA_VERSION`.
+**Qué:** idempotencia transaccional, `SAVEPOINT`, `FOR UPDATE`, `SKIP LOCKED` y outbox.
 
-**Dónde:** `tests/contract/producto-creado.pact.spec.ts`, `tests/contract/vitest.config.ts`, `tests/contract/package.json` (`@pact-foundation/pact`).
+**Dónde:** `services/*/test/integration/consumer.spec.ts`.
 
 ```bash
-# Via workspace @erp/contract-tests (creado por Fase 7)
-npm --workspace=@erp/contract-tests test 2>/dev/null || npm run test --workspace=tests/contract 2>/dev/null || npx vitest run tests/contract --run
+docker ps   # el daemon debe responder
 
-# Directo
-npx vitest run tests/contract --run --reporter=verbose
-
-# Con pact broker futuro (Fase 11):
-# npm run test:contract -- --broker --publish
+npm run test:integration --workspace=@erp/svc-ordenes    # 3 tests
+npm run test:integration --workspace=@erp/svc-stock      # 3 tests
+npm run test:integration --workspace=@erp/svc-productos  # 2 tests
 ```
 
-**Contrato:**
-
-- Producer `svc-productos` debe emitir `producto: {id:uuid, sku, nombre, precio>=0, unidad}` válido.
-- Consumer `svc-stock` debe aceptarlo; sku vacío, precio negativo, uuid inválido → rechazado.
-- `CURRENT_SCHEMA_VERSION` debe ser `1.0` (si cambia, pact falla).
+Total actual: **8 tests**. No hay `skip` condicional: si Docker no está disponible,
+testcontainers falla; no se marca el test como pasado. `svc-obs` no tiene
+`test/integration`, por eso el CI no lo ejecuta (aunque su `package.json` conserve el script).
 
 ---
 
-## 4. E2E (supertest + Docker, ~30s)
+## 3. E2E (Jest + Supertest, Docker)
 
-**Qué:** Flujo completo feliz + stock insuficiente + Idempotency-Key + health.
+**Qué:** flujo feliz, stock insuficiente, `Idempotency-Key` y health.
 
-**Dónde:** `tests/e2e/flow.test.ts` (3 describes, 10 tests), `tests/e2e/package.json` (`supertest`, `vitest`).
-
-**Requiere:** Docker, una `ADMIN_API_KEY` y `docker compose up -d` (4 PG, Redis, 4 servicios, nginx).
+**Dónde:** `tests/e2e/flow.test.ts` (3 `describe`, **13 tests**).
 
 ```bash
-# Levantar (si no está)
 export ADMIN_API_KEY="$(openssl rand -hex 32)"
 docker compose up -d --build
-# Esperar health
-for SVC in productos ordenes stock obs; do curl -f http://localhost/health/$SVC; done
+
+for SVC in productos ordenes stock obs; do curl -f "http://localhost/health/$SVC"; done
 curl -f http://localhost/health
 curl -f http://localhost:3001/metrics | head
 
-# Correr
-cd tests/e2e && npm install && npm run test:e2e
-# o desde raíz
-npm run test:e2e --workspace=tests/e2e
-
-# Con seeds determinísticos (Fase 1)
-make seed
-# El E2E crea producto SKU=E2E-<timestamp> y stock 20, no depende de seeds previos, pero reusa poll para stock row
+cd tests/e2e
+ERP_BASE_URL=http://localhost:80 ERP_API_KEY="$ADMIN_API_KEY" npm run test:e2e
 ```
 
-El test envía `ERP_API_KEY` en las operaciones de escritura. En un entorno de
-producción debe coincidir con `ADMIN_API_KEY`; en CI ambas variables se inyectan
-desde el workflow.
+El runner raíz instala las dependencias del workspace `tests/e2e`; no hace falta
+`npm install` dentro del directorio si ya se ejecutó `npm ci`.
 
-**Nuevo en Fase 7:**
+---
 
-- `waitForSseEvent` robusto: `http.get` SSE, parser `event: ...\ndata: ...\n\n`, timeout 30s, `req.destroy()` + `clearTimeout` sin leaks, `predicate` con `eventName` + `payloadKey`.
-- `Idempotency-Key`: `POST /ordenes` con misma key → `201` luego `200` mismo `id`, verifica `GET /ordenes/:id`.
-- `GET /health/ready`/`/health/live` (Fase 5) verificado.
+## 4. Load (k6, manual/nightly)
 
-**Troubleshooting:**
+**Qué:** `order-flow` (50 VUs, ~3m, confirmación p95<2s) y `stock-contention`
+(100 VUs, 1m, p95<300ms). Umbrales definidos en los propios scripts.
 
 ```bash
-docker compose logs --tail=100 svc-ordenes svc-stock svc-obs
-curl -s http://localhost/api/v1/obs/events?eventName=orden.creada&pageSize=5 | jq .
+# Stack levantado + datos determinísticos
+bash scripts/seed.sh
+# El job de CI además rellena la proyección catalogo_productos y deja stock alto.
+
+k6 run tests/load/order-flow.js \
+  --env ERP_BASE_URL=http://localhost:80 --env ERP_API_KEY="$ADMIN_API_KEY"
+k6 run tests/load/stock-contention.js \
+  --env ERP_BASE_URL=http://localhost:80 --env ERP_API_KEY="$ADMIN_API_KEY"
 ```
+
+Nginx limita `api` a **50 r/s** (burst 100) para estos escenarios. El job `load` de CI usa
+un perfil reducido (10 VUs en `order-flow`, 5 VUs/30s en `stock-contention`) para no chocar con
+ese límite y mantener el resultado determinista; los thresholds de los scripts se conservan.
+Para la carga completa (50/100 VUs) sube el límite de nginx o ejecuta k6 manualmente.
 
 ---
 
-## 5. Load (k6, 1–5m, genera métricas SLO)
+## 5. CI (`.github/workflows/ci.yml`)
 
-**Qué:** `order-flow` (50 VUs, 2m, p95<2s) y `stock-contention` (100 VUs, 1m).
+9 jobs, Node 22, acciones fijadas por SHA, `permissions: contents: read` y
+`concurrency` con cancelación:
 
-**Dónde:** `tests/load/order-flow.js`, `stock-contention.js` (k6 `http`, `Trend`, `Counter`, `Thresholds`).
+| Job           | Contenido                                                                 |
+| ------------- | ------------------------------------------------------------------------- |
+| `lint`        | ESLint + `prettier --check`                                               |
+| `type-check`  | `build:packages`, `tsc -b` por workspace y dashboard                      |
+| `dashboard`   | Vitest + build de Vite                                                    |
+| `unit`        | 59 unit + 7 contract, coverage de los 4 servicios                         |
+| `integration` | 8 tests testcontainers (ordenes, stock, productos)                        |
+| `compose`     | `docker compose config`, nginx -t, promtool, amtool, smoke Prometheus/AM  |
+| `e2e`         | stack completo + 13 tests Supertest                                       |
+| `load`        | nightly/`workflow_dispatch`/`[load]`, seed + k6                           |
+| `audit`       | `npm audit --omit=dev --audit-level=critical` (high/moderate no bloquean) |
 
-**Requiere:** `k6` binary (`https://k6.io/docs/get-started/installation/` o `docker run grafana/k6`).
+Equivalente local:
 
 ```bash
-# Instalar k6 (ej. via chocolatey en Windows o brew en Mac)
-# Windows: choco install k6
-# Mac: brew install k6
-# O docker:
-# docker run --rm -i --network=host grafana/k6 run - < tests/load/order-flow.js
-
-# Con seed:large para stock suficiente
-npm run seed:large --workspace=@erp/svc-productos
-# o make seed-large
-
-# Order flow (50 VUs, 2m)
-k6 run tests/load/order-flow.js --env ERP_BASE_URL=http://localhost:80
-# Con producto específico
-k6 run tests/load/order-flow.js --env ERP_BASE_URL=http://localhost:80 --env PRODUCTO_ID=11111111-... --env SKU=SKU-SEED-001
-
-# Stock contention (100 VUs, 1m)
-k6 run tests/load/stock-contention.js --env ERP_BASE_URL=http://localhost:80
-
-# Ver thresholds
-# order_confirmation_latency_seconds p(95)<2000, http_req_failed<1%, failed_orders==0
+npm run build:packages
+npm run lint && npm run format:check && npm run type-check
+npm run test:unit
+npm run test:integration --workspace=@erp/svc-ordenes
+npm run test:integration --workspace=@erp/svc-stock
+npm run test:integration --workspace=@erp/svc-productos
+make compose-check
 ```
 
-**Nightly:** `.github/workflows/ci.yml` job `load` corre en `schedule: 0 3 * * *` o si commit contiene `[load]`.
+---
 
-**Métricas SLO (Fase 6):** `order_confirmation_latency_seconds` p95 <2s y `event_bus_lag <1s` deben pasar; si no, `k6` falla y CI marca `load` como failed.
+## 6. Troubleshooting
+
+| Síntoma                              | Causa probable                                | Fix                                                                     |
+| ------------------------------------ | --------------------------------------------- | ----------------------------------------------------------------------- |
+| `Failed to resolve entry @erp/*`     | Paquetes sin `dist`                           | `npm run build:packages`                                                |
+| `PostgreSqlContainer` timeout        | Docker no disponible                          | Arrancar Docker; `docker ps` debe responder                             |
+| `waitForSseEvent timed out`          | svc-obs no recibe eventos / Redis caído       | `docker compose logs svc-obs redis`; probar `/api/v1/obs/events/stream` |
+| E2E 401/403                          | `ERP_API_KEY` no coincide con `ADMIN_API_KEY` | Exportar la misma clave antes de `docker compose up`                    |
+| `coverage branches` en svc-productos | Falta el test de `unidad === null`            | Añadir el test y quitar el override `branches=75` del CI                |
 
 ---
 
-## 6. CI (GitHub Actions)
+## 7. Referencias
 
-**Archivo:** `.github/workflows/ci.yml` (6 jobs):
-
-- `lint` (`eslint`, `prettier --check`)
-- `type-check` (`tsc --workspaces`)
-- `unit` (`vitest --coverage`, `codecov`, `actions/cache`, threshold 80%)
-- `integration` (`testcontainers`, `docker ps`)
-- `contract` (`pact`)
-- `e2e` (`docker compose up --build`, `health`, `supertest`, `metrics` check)
-- `load` (nightly, `grafana/setup-k6-action`)
-
-**Local equivalente a CI:**
-
-```bash
-make type-check && make lint
-npm run test --workspaces -- --coverage
-npm run test --workspace=@erp/svc-ordenes -- --run test/integration
-npx vitest run tests/contract --run
-docker compose up -d --build && sleep 5 && npm run test:e2e --workspace=tests/e2e
-```
-
-**Coverage gates:** `vitest.config.ts` por servicio tiene `thresholds: {lines:80, branches:80}`; si baja, `npm run test -- --coverage` falla (`process.exit(1)`), y CI bloquea PR. Subir a `codecov` con `codecov/codecov-action@v4`.
-
----
-
-## 7. Troubleshooting común
-
-| Síntoma                           | Causa                                         | Fix                                                                                                                  |
-| --------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `PostgreSqlContainer` timeout 60s | Docker no running                             | `docker ps` debe responder; en Windows, `Docker Desktop` debe estar abierto                                          |
-| `waitForSseEvent timed out`       | `svc-obs` no recibe eventos (Redis caído)     | `docker compose logs svc-obs redis` ; `curl -N http://localhost/api/v1/obs/events/stream` debe hacer `ping` cada 15s |
-| `Idempotency-Key` test flaky      | `idempotency_keys` no limpiada entre E2E runs | `make seed` no limpia, pero E2E usa key única `test-idemp-${Date.now()}` por run                                     |
-| `k6` `http_req_failed` >1%        | `STOCK_ALERTA_UMBRAL` o `outbox` lag          | `curl http://localhost:3001/metrics                                                                                  | grep outbox_pending` debe ser <10 |
-| `coverage` <80%                   | Nuevo dominio sin tests                       | Añadir `src/domain/*.spec.ts` para nueva lógica                                                                      |
-
----
-
-## 8. Referencias
-
-- `services/*/vitest.config.ts`, `src/domain/*.spec.ts`, `test/integration/*.spec.ts`
-- `tests/contract/producto-creado.pact.spec.ts`, `tests/load/*.js`, `tests/e2e/flow.test.ts`
-- `.github/workflows/ci.yml`, `docs/adr/010-estrategia-testing.md`, `docs/testing.md`
-- `docs/slo.md` (SLOs p95 <2s, lag <1s)
+- `services/*/vitest.config.ts`, `services/*/src/**/*.spec.ts`
+- `services/*/test/integration/consumer.spec.ts`
+- `tests/contract/producto-creado.pact.spec.ts`
+- `tests/e2e/flow.test.ts`, `tests/load/*.js`
+- `.github/workflows/ci.yml`, `docs/adr/010-estrategia-testing.md`
+- `docs/slo.md`
