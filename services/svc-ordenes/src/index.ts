@@ -132,7 +132,7 @@ async function bootstrap() {
     app.log.warn({ err: e }, "Bull Board not available");
   }
 
-  await startEventConsumer();
+  await startEventConsumer(metrics);
   startOutboxRelay();
   startRetentionJob();
 

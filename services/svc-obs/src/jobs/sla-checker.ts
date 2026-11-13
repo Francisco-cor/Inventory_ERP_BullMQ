@@ -5,6 +5,7 @@ import { pool } from "../db/pool.js";
 import { publishEvent } from "../events/publisher.js";
 import { config } from "../config.js";
 import { segundosPendiente } from "./sla-policy.js";
+import type { ServiceMetrics } from "@erp/metrics";
 
 const SLA_THRESHOLD_SECONDS = config.SLA_THRESHOLD_SECONDS;
 const CHECK_INTERVAL_MS = config.SLA_CHECK_INTERVAL_MS;
@@ -18,11 +19,14 @@ const LOCK_TTL_MS = Math.max(config.SLA_LOCK_TTL_MS, CHECK_INTERVAL_MS + 10_000)
 let queue: Queue | undefined;
 let worker: Worker | undefined;
 
-export async function startSlaChecker(redis: {
-  host: string;
-  port: number;
-  password?: string;
-}): Promise<void> {
+export async function startSlaChecker(
+  redis: {
+    host: string;
+    port: number;
+    password?: string;
+  },
+  metrics?: ServiceMetrics
+): Promise<void> {
   const connection = {
     host: redis.host,
     port: redis.port,
@@ -89,6 +93,7 @@ export async function startSlaChecker(redis: {
               segundosPendiente: segundosPendiente(row.creada_en),
             };
             console.log(`[sla-checker] SLA_WARNING: orden ${row.orden_id}`);
+            metrics?.slaWarnings.inc({ service: "svc-obs" });
             await publishEvent(EVENTS.SLA_WARNING, alert, row.orden_id, client);
           }
           await client.query("COMMIT");

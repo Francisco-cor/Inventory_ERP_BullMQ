@@ -138,7 +138,7 @@ async function bootstrap(): Promise<void> {
   startEventConsumer();
   startOutboxRelay();
   startRetentionJob();
-  await startSlaChecker({ host: REDIS_HOST, port: REDIS_PORT, password: REDIS_PASSWORD });
+  await startSlaChecker({ host: REDIS_HOST, port: REDIS_PORT, password: REDIS_PASSWORD }, metrics);
 
   // Metrics updater (pool, outbox, SSE)
   metricsUpdater = startMetricsUpdater(metrics, "svc-obs", {

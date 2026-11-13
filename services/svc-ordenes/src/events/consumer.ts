@@ -9,6 +9,17 @@ import type { PoolClient } from "pg";
 import { pool } from "../db/pool.js";
 import { publishEvent } from "./publisher.js";
 import { eventBus } from "./bus.js";
+import type { ServiceMetrics } from "@erp/metrics";
+
+function observeConfirmation(
+  metrics: ServiceMetrics | undefined,
+  result: "confirmada" | "cancelada",
+  creadaEn: Date
+): void {
+  if (!metrics) return;
+  const latencySeconds = Math.max(0, (Date.now() - new Date(creadaEn).getTime()) / 1000);
+  metrics.orderConfirmationLatency.observe({ service: "svc-ordenes", result }, latencySeconds);
+}
 
 const StockReservadoSchema = z.object({
   ordenId: z.string().uuid(),
@@ -187,7 +198,10 @@ async function onProductoEliminado(event: DomainEvent): Promise<void> {
 }
 
 // stock.reservado → confirmar orden + emitir orden.confirmada
-async function onStockReservado(event: DomainEvent<StockReservadoPayload>): Promise<void> {
+async function onStockReservado(
+  event: DomainEvent<StockReservadoPayload>,
+  metrics?: ServiceMetrics
+): Promise<void> {
   validateOrThrow(StockReservadoSchema, event.payload, event.name);
   assertExpectedSource(event, "svc-stock");
 
@@ -226,12 +240,14 @@ async function onStockReservado(event: DomainEvent<StockReservadoPayload>): Prom
         `[consumer:ordenes] Reserva tardía para orden cancelada ${ordenId}; compensación emitida`
       );
     } else if (estado === "pendiente") {
-      const { rowCount } = await client.query(
+      const { rows: updated } = await client.query<{ creada_en: Date }>(
         `UPDATE ordenes SET estado = 'confirmada', actualizada_en = NOW()
-         WHERE id = $1 AND estado = 'pendiente'`,
+         WHERE id = $1 AND estado = 'pendiente'
+         RETURNING creada_en`,
         [ordenId]
       );
-      if ((rowCount ?? 0) > 0) {
+      if (updated.length > 0) {
+        observeConfirmation(metrics, "confirmada", updated[0].creada_en);
         await publishEvent(
           EVENTS.ORDEN_CONFIRMADA,
           { ordenId, confirmadaEn: new Date().toISOString() },
@@ -257,7 +273,10 @@ async function onStockReservado(event: DomainEvent<StockReservadoPayload>): Prom
 }
 
 // stock.insuficiente → cancelar orden
-async function onStockInsuficiente(event: DomainEvent<StockInsuficientePayload>): Promise<void> {
+async function onStockInsuficiente(
+  event: DomainEvent<StockInsuficientePayload>,
+  metrics?: ServiceMetrics
+): Promise<void> {
   validateOrThrow(StockInsuficienteSchema, event.payload, event.name);
   assertExpectedSource(event, "svc-stock");
 
@@ -271,13 +290,15 @@ async function onStockInsuficiente(event: DomainEvent<StockInsuficientePayload>)
       return;
     }
 
-    const { rowCount } = await client.query(
+    const { rows: updated } = await client.query<{ creada_en: Date }>(
       `UPDATE ordenes SET estado = 'cancelada', actualizada_en = NOW()
-       WHERE id = $1 AND estado = 'pendiente'`,
+       WHERE id = $1 AND estado = 'pendiente'
+       RETURNING creada_en`,
       [ordenId]
     );
 
-    if ((rowCount ?? 0) > 0) {
+    if (updated.length > 0) {
+      observeConfirmation(metrics, "cancelada", updated[0].creada_en);
       await publishEvent(
         EVENTS.ORDEN_CANCELADA,
         { ordenId, motivo: `Stock insuficiente para SKU ${sku}` },
@@ -295,11 +316,15 @@ async function onStockInsuficiente(event: DomainEvent<StockInsuficientePayload>)
   }
 }
 
-export function startEventConsumer(): void {
+export function startEventConsumer(metrics?: ServiceMetrics): void {
   eventBus.subscribe(EVENTS.PRODUCTO_CREADO, onProductoCreado);
   eventBus.subscribe(EVENTS.PRODUCTO_ACTUALIZADO, onProductoActualizado);
   eventBus.subscribe(EVENTS.PRODUCTO_ELIMINADO, onProductoEliminado);
-  eventBus.subscribe(EVENTS.STOCK_RESERVADO, onStockReservado);
-  eventBus.subscribe(EVENTS.STOCK_INSUFICIENTE, onStockInsuficiente);
+  eventBus.subscribe<StockReservadoPayload>(EVENTS.STOCK_RESERVADO, (event) =>
+    onStockReservado(event, metrics)
+  );
+  eventBus.subscribe<StockInsuficientePayload>(EVENTS.STOCK_INSUFICIENTE, (event) =>
+    onStockInsuficiente(event, metrics)
+  );
   eventBus.startWorker();
 }
