@@ -151,8 +151,13 @@ export async function stockRoutes(app: FastifyInstance) {
           type: "object",
           required: ["delta", "motivo"],
           properties: {
-            delta: { type: "integer", description: "Positivo para ingreso, negativo para egreso" },
-            motivo: { type: "string", minLength: 1 },
+            delta: {
+              type: "integer",
+              minimum: -1_000_000,
+              maximum: 1_000_000,
+              description: "Positivo para ingreso, negativo para egreso",
+            },
+            motivo: { type: "string", minLength: 1, maxLength: 500 },
           },
         },
       },

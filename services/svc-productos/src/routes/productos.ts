@@ -98,11 +98,11 @@ export async function productosRoutes(app: FastifyInstance) {
           type: "object",
           required: ["sku", "nombre", "precio"],
           properties: {
-            sku: { type: "string" },
-            nombre: { type: "string" },
-            descripcion: { type: "string" },
-            precio: { type: "number", minimum: 0 },
-            unidad: { type: "string" },
+            sku: { type: "string", minLength: 1, maxLength: 100 },
+            nombre: { type: "string", minLength: 1, maxLength: 255 },
+            descripcion: { type: "string", maxLength: 2000 },
+            precio: { type: "number", minimum: 0, maximum: 99_999_999.99 },
+            unidad: { type: "string", minLength: 1, maxLength: 50 },
           },
         },
       },
@@ -145,6 +145,16 @@ export async function productosRoutes(app: FastifyInstance) {
         return reply.status(201).send({ data: producto });
       } catch (err) {
         await client.query("ROLLBACK");
+        // 23505 = unique_violation. El único UNIQUE de productos es el SKU:
+        // devolver 409 (conflicto de dominio) en vez del 500 genérico.
+        if ((err as { code?: string }).code === "23505") {
+          return reply.status(409).send({
+            error: "Conflict",
+            message: `Ya existe un producto con el SKU '${sku}'`,
+            statusCode: 409,
+            timestamp: new Date().toISOString(),
+          });
+        }
         throw err;
       } finally {
         client.release();
@@ -164,6 +174,16 @@ export async function productosRoutes(app: FastifyInstance) {
           type: "object",
           properties: { id: { type: "string", format: "uuid" } },
           required: ["id"],
+        },
+        body: {
+          type: "object",
+          properties: {
+            nombre: { type: "string", minLength: 1, maxLength: 255 },
+            descripcion: { type: "string", maxLength: 2000 },
+            precio: { type: "number", minimum: 0, maximum: 99_999_999.99 },
+            unidad: { type: "string", minLength: 1, maxLength: 50 },
+            activo: { type: "boolean" },
+          },
         },
       },
     },

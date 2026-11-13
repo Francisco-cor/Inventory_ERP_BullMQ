@@ -158,14 +158,15 @@ export async function ordenesRoutes(app: FastifyInstance) {
             lineas: {
               type: "array",
               minItems: 1,
+              maxItems: 100,
               items: {
                 type: "object",
                 required: ["productoId", "sku", "cantidad", "precioUnitario"],
                 properties: {
                   productoId: { type: "string", format: "uuid" },
-                  sku: { type: "string" },
-                  cantidad: { type: "integer", minimum: 1 },
-                  precioUnitario: { type: "number", minimum: 0 },
+                  sku: { type: "string", minLength: 1, maxLength: 100 },
+                  cantidad: { type: "integer", minimum: 1, maximum: 1_000_000 },
+                  precioUnitario: { type: "number", minimum: 0, maximum: 100_000_000 },
                 },
               },
             },
