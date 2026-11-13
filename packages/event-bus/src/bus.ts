@@ -362,8 +362,10 @@ export function createEventBus(config: EventBusConfig) {
   }
 
   async function ping(): Promise<void> {
-    const client = await myQueue.client;
-    await client.ping();
+    // BullMQ 5.8x types Queue.client as the minimal IRedisClient interface,
+    // which does not expose PING. Issuing a public queue command is adapter
+    // agnostic and still proves Redis connectivity.
+    await myQueue.getJobCounts("wait");
   }
 
   async function close(): Promise<void> {

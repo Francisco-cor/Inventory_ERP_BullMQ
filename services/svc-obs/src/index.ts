@@ -40,7 +40,7 @@ const app = Fastify({
   loggerInstance: logger,
   // Detrás de nginx: confía en 1 proxy para que request.ip sea el cliente real
   // y el rate limit no colapse a una sola IP.
-  trustProxy: 1,
+  trustProxy: (_address, hop) => hop === 0,
   bodyLimit: 262_144,
 });
 

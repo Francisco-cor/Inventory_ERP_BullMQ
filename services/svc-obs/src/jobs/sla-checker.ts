@@ -51,9 +51,18 @@ export async function startSlaChecker(
       // Uses SET NX PX so the lock auto-expires if the process crashes mid-check.
       const redisClient = await queue!.client;
       const lockValue = randomUUID();
-      const acquired = await redisClient.set(LOCK_KEY, lockValue, "PX", LOCK_TTL_MS, "NX");
+      // BullMQ's IRedisClient exposes a minimal SET signature without NX and
+      // does not guarantee ioredis varargs across adapters. runCommand keeps
+      // the atomic SET NX PX semantics for any supported Redis client.
+      const acquired = await redisClient.runCommand("set", [
+        LOCK_KEY,
+        lockValue,
+        "PX",
+        String(LOCK_TTL_MS),
+        "NX",
+      ]);
 
-      if (!acquired) {
+      if (acquired !== "OK") {
         console.log("[sla-checker] Lock held by another instance — skipping run");
         return;
       }
