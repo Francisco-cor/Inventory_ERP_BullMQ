@@ -59,17 +59,19 @@ export async function startSlaChecker(redis: {
         try {
           await client.query("BEGIN");
 
-          // Find orders pending longer than the threshold
+          // Claim and mark in one statement. RETURNING is essential: an order
+          // can be confirmed/cancelled between the SELECT and the UPDATE, and
+          // publishing rows that were not actually transitioned produces false
+          // SLA warnings and duplicates across replicas/iterations.
           const { rows } = await client.query<{
             orden_id: string;
             creada_en: Date;
-            segundos: number;
           }>(
-            `SELECT orden_id, creada_en,
-                    EXTRACT(EPOCH FROM (NOW() - creada_en))::int AS segundos
-             FROM ordenes_sla
+            `UPDATE ordenes_sla
+             SET estado_sla = 'sla_warning'
              WHERE estado_sla = 'pendiente'
-               AND creada_en < NOW() - ($1 * INTERVAL '1 second')`,
+               AND creada_en < NOW() - ($1 * INTERVAL '1 second')
+             RETURNING orden_id, creada_en`,
             [SLA_THRESHOLD_SECONDS]
           );
 
@@ -77,16 +79,6 @@ export async function startSlaChecker(redis: {
             await client.query("COMMIT");
             return;
           }
-
-          const orderIds = rows.map((r) => r.orden_id);
-
-          await client.query(
-            `UPDATE ordenes_sla
-             SET estado_sla = 'sla_warning'
-             WHERE orden_id = ANY($1::uuid[])
-               AND estado_sla = 'pendiente'`,
-            [orderIds]
-          );
 
           // Publish through the outbox so SLA warnings have the same delivery
           // guarantees and audit trail as every other domain event.
@@ -96,7 +88,7 @@ export async function startSlaChecker(redis: {
               creadaEn: row.creada_en.toISOString(),
               segundosPendiente: segundosPendiente(row.creada_en),
             };
-            console.log(`[sla-checker] SLA_WARNING: orden ${row.orden_id} (${row.segundos}s)`);
+            console.log(`[sla-checker] SLA_WARNING: orden ${row.orden_id}`);
             await publishEvent(EVENTS.SLA_WARNING, alert, row.orden_id, client);
           }
           await client.query("COMMIT");

@@ -123,13 +123,19 @@ async function onOrdenCreada(event: DomainEvent<OrdenCreadaPayload>): Promise<vo
   });
 }
 
+// Resolution events can arrive before orden.creada (independent retries / DLQ
+// replay). Upsert instead of UPDATE so the final state always converges; a
+// later orden.creada uses ON CONFLICT DO NOTHING and cannot resurrect a
+// resolved order as pending.
 async function onOrdenConfirmada(event: DomainEvent<OrdenConfirmadaPayload>): Promise<void> {
   validateOrThrow(OrdenConfirmadaSchema, event.payload, event.name);
   await storeEvent(event, async (client) => {
     await client.query(
-      `UPDATE ordenes_sla
+      `INSERT INTO ordenes_sla (orden_id, creada_en, estado_sla, resuelta_en)
+       VALUES ($1, NOW(), 'confirmada', NOW())
+       ON CONFLICT (orden_id) DO UPDATE
        SET estado_sla = 'confirmada', resuelta_en = NOW()
-       WHERE orden_id = $1 AND estado_sla IN ('pendiente', 'sla_warning')`,
+       WHERE ordenes_sla.estado_sla IN ('pendiente', 'sla_warning')`,
       [event.payload.ordenId]
     );
   });
@@ -139,9 +145,11 @@ async function onOrdenCancelada(event: DomainEvent<OrdenCanceladaPayload>): Prom
   validateOrThrow(OrdenCanceladaSchema, event.payload, event.name);
   await storeEvent(event, async (client) => {
     await client.query(
-      `UPDATE ordenes_sla
+      `INSERT INTO ordenes_sla (orden_id, creada_en, estado_sla, resuelta_en)
+       VALUES ($1, NOW(), 'cancelada', NOW())
+       ON CONFLICT (orden_id) DO UPDATE
        SET estado_sla = 'cancelada', resuelta_en = NOW()
-       WHERE orden_id = $1 AND estado_sla IN ('pendiente', 'sla_warning')`,
+       WHERE ordenes_sla.estado_sla IN ('pendiente', 'sla_warning')`,
       [event.payload.ordenId]
     );
   });
