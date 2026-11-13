@@ -1,33 +1,88 @@
-#!/usr/bin/env sh
-set -e
+#!/usr/bin/env bash
+set -euo pipefail
 
-# Backup PITR — pg_dump + WAL (scripts/backup.sh)
+# Backup PITR — pg_dump + verificación pg_restore --list
 # Uso: ./scripts/backup.sh [out_dir]
-# Requiere: docker compose up, pg_dump
+# Requiere: stack levantado (o pg_dump local) y pg_restore para verificar.
 
 OUT_DIR="${1:-./backups/$(date +%Y%m%d_%H%M%S)}"
 mkdir -p "$OUT_DIR"
 
+SERVICES=(productos ordenes stock obs)
+
+db_name() {
+  case "$1" in
+    productos) echo "${PRODUCTOS_DB_NAME:-productos_db}" ;;
+    ordenes) echo "${ORDENES_DB_NAME:-ordenes_db}" ;;
+    stock) echo "${STOCK_DB_NAME:-stock_db}" ;;
+    obs) echo "${OBS_DB_NAME:-obs_db}" ;;
+  esac
+}
+
+db_user() {
+  case "$1" in
+    productos) echo "${PRODUCTOS_DB_USER:-productos_user}" ;;
+    ordenes) echo "${ORDENES_DB_USER:-ordenes_user}" ;;
+    stock) echo "${STOCK_DB_USER:-stock_user}" ;;
+    obs) echo "${OBS_DB_USER:-obs_user}" ;;
+  esac
+}
+
+db_pass() {
+  case "$1" in
+    productos) echo "${PRODUCTOS_DB_PASS:-productos_pass}" ;;
+    ordenes) echo "${ORDENES_DB_PASS:-ordenes_pass}" ;;
+    stock) echo "${STOCK_DB_PASS:-stock_pass}" ;;
+    obs) echo "${OBS_DB_PASS:-obs_pass}" ;;
+  esac
+}
+
+db_port() {
+  case "$1" in
+    productos) echo "5433" ;;
+    ordenes) echo "5434" ;;
+    stock) echo "5435" ;;
+    obs) echo "5436" ;;
+  esac
+}
+
+verify_dump() {
+  local svc="$1" dump="$2"
+  if [ ! -s "$dump" ]; then
+    echo "[backup] ERROR: $svc produjo un dump vacío ($dump)" >&2
+    exit 1
+  fi
+  if command -v pg_restore >/dev/null 2>&1; then
+    pg_restore --list "$dump" >/dev/null
+  elif docker compose exec -T "postgres-${svc}" pg_restore --list <"$dump" >/dev/null 2>&1; then
+    : # verificado dentro del contenedor
+  else
+    echo "[backup] ERROR: no se pudo verificar $dump con pg_restore --list" >&2
+    exit 1
+  fi
+  echo "[backup] ✓ $svc verificado (pg_restore --list)"
+}
+
 echo "[backup] Destino: $OUT_DIR"
 
-for SVC in productos ordenes stock obs; do
-  case "$SVC" in
-    productos) DB="${PRODUCTOS_DB_NAME:-productos_db}"; USER="${PRODUCTOS_DB_USER:-productos_user}"; PASS="${PRODUCTOS_DB_PASS:-productos_pass}"; PORT="5433" ;;
-    ordenes)   DB="${ORDENES_DB_NAME:-ordenes_db}";     USER="${ORDENES_DB_USER:-ordenes_user}";     PASS="${ORDENES_DB_PASS:-ordenes_pass}";     PORT="5434" ;;
-    stock)     DB="${STOCK_DB_NAME:-stock_db}";         USER="${STOCK_DB_USER:-stock_user}";         PASS="${STOCK_DB_PASS:-stock_pass}";         PORT="5435" ;;
-    obs)       DB="${OBS_DB_NAME:-obs_db}";             USER="${OBS_DB_USER:-obs_user}";             PASS="${OBS_DB_PASS:-obs_pass}";             PORT="5436" ;;
-  esac
+for SVC in "${SERVICES[@]}"; do
+  DB="$(db_name "$SVC")"
+  USER="$(db_user "$SVC")"
+  PASS="$(db_pass "$SVC")"
+  PORT="$(db_port "$SVC")"
+  DUMP="$OUT_DIR/${SVC}.dump"
+
   echo "[backup] $SVC ($DB)..."
-  if PGPASSWORD="$PASS" pg_dump -h localhost -p "$PORT" -U "$USER" -d "$DB" -Fc -f "$OUT_DIR/${SVC}.dump"; then
-    continue
+  if ! PGPASSWORD="$PASS" pg_dump -h 127.0.0.1 -p "$PORT" -U "$USER" -d "$DB" -Fc -f "$DUMP"; then
+    rm -f "$DUMP"
+    if ! docker compose exec -T "postgres-${SVC}" pg_dump -U "$USER" -d "$DB" -Fc >"$DUMP"; then
+      echo "[backup] ERROR: $SVC falló (¿stack levantado y credenciales correctas?)" >&2
+      exit 1
+    fi
   fi
-  if docker compose exec -T "postgres-${SVC}" pg_dump -U "$USER" -d "$DB" -Fc > "$OUT_DIR/${SVC}.dump"; then
-    continue
-  fi
-  echo "[backup] ERROR: $SVC fallo (¿DB levantada y credenciales correctas?)" >&2
-  exit 1
+  verify_dump "$SVC" "$DUMP"
 done
 
 echo "[backup] Listo. Para PITR, archiva WAL con archive_command en postgresql.conf"
-echo "[backup] Ver docs/runbook.md#backup"
+echo "[backup] Ver docs/runbook.md#8-backup-y-restore-pitr"
 ls -lh "$OUT_DIR"
