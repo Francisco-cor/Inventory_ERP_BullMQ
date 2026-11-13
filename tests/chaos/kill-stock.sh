@@ -9,6 +9,10 @@ set -e
 API="http://localhost"
 API="${ERP_BASE_URL:-$API}"
 API_KEY="${ERP_API_KEY:-${ADMIN_API_KEY:-}}"
+# `docker compose up` re-interpolates the compose file; export the key under
+# the variable name Compose expects or the restarted service fails fail-closed.
+ADMIN_API_KEY="${ADMIN_API_KEY:-$API_KEY}"
+export ADMIN_API_KEY
 PRODUCTO_ID="${PRODUCTO_ID:-}"
 if [ -n "${SKU:-}" ]; then
   SKU="$SKU"
@@ -108,16 +112,18 @@ curl -s "$API/health" | jq . | head -20 || true
 sleep 6
 echo "[chaos] Levantando svc-stock..."
 docker compose up -d svc-stock
-echo "[chaos] Esperando svc-stock healthy (30s)..."
-for i in $(seq 1 15); do
+echo "[chaos] Esperando svc-stock healthy (60s)..."
+for i in $(seq 1 30); do
   if curl -s -f "$API/health/stock" >/dev/null 2>&1; then echo "  ✓ svc-stock healthy"; break; fi
-  echo "  ... esperando ($i/15)"
+  echo "  ... esperando ($i/30)"
   sleep 2
 done
 
-echo "[chaos] Polling orden $ORDEN_ID hasta estado final (20s)..."
+# BullMQ checks stalled jobs every 30s by default, so a job interrupted
+# mid-flight can take up to that long to be re-delivered after a restart.
+echo "[chaos] Polling orden $ORDEN_ID hasta estado final (60s)..."
 FINAL="pending"
-for i in $(seq 1 10); do
+for i in $(seq 1 30); do
   RESP=$(curl -s "$API/api/v1/ordenes/$ORDEN_ID" || echo "{}")
   ESTADO=$(echo "$RESP" | jq -r '.data.estado // .estado // "unknown"')
   echo "  [$i] estado=$ESTADO"
@@ -144,7 +150,7 @@ elif [ "$FINAL" = "cancelada" ] || [ "$FINAL" = "cancelled" ]; then
   echo "[chaos] ✓ PASS — orden cancelada (compensación ok, stock insuficiente o timeout)"
   exit 0
 else
-  echo "[chaos] ✗ FAIL — orden en estado $FINAL tras 20s (esperado confirmada/cancelada)"
+  echo "[chaos] ✗ FAIL — orden en estado $FINAL tras 60s (esperado confirmada/cancelada)"
   echo "  Revisa: docker compose logs svc-stock svc-ordenes svc-obs --tail=100"
   exit 1
 fi
