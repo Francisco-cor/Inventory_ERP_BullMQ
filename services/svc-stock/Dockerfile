@@ -1,4 +1,4 @@
-FROM node:20-alpine AS base
+FROM node:22-alpine AS base
 WORKDIR /app
 RUN apk add --no-cache dumb-init curl
 
@@ -48,7 +48,7 @@ COPY packages/logger/package.json ./packages/logger/
 COPY packages/metrics/package.json ./packages/metrics/
 COPY packages/tracing/package.json ./packages/tracing/
 COPY services/svc-stock/package.json ./services/svc-stock/
-RUN npm ci --omit=dev --workspaces --include-workspace-root
+RUN npm ci --omit=dev --workspaces --include-workspace-root --ignore-scripts
 
 FROM build-shared AS build-svc
 COPY services/svc-stock ./services/svc-stock
@@ -78,7 +78,7 @@ COPY --from=build-shared /app/packages/tracing/package.json ./packages/tracing/
 COPY --from=build-svc    /app/services/svc-stock/dist ./services/svc-stock/dist
 COPY --from=build-svc    /app/services/svc-stock/migrations ./services/svc-stock/migrations
 COPY --from=build-svc    /app/services/svc-stock/package.json ./services/svc-stock/
-COPY --from=prod-deps    /app/node_modules ./node_modules
+COPY --from=prod-deps    /app /app
 COPY package.json ./
 
 WORKDIR /app/services/svc-stock

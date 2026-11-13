@@ -104,7 +104,9 @@ export async function requireApiKey(request: FastifyRequest, reply: FastifyReply
 
   const header = request.headers["x-api-key"];
   const provided = Array.isArray(header) ? header[0] : header;
-  if (!provided || provided.length !== expected.length || !secureEquals(provided, expected)) {
+  // secureEquals hashes both values, so no length comparison is needed here:
+  // a length check would leak the expected key length through timing.
+  if (!provided || !secureEquals(provided, expected)) {
     request.log.warn({ ip: request.ip }, "[auth] API key inválida o ausente");
     return reply.status(401).send({
       error: "Unauthorized",

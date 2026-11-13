@@ -13,8 +13,7 @@
     "test": "vitest run src",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage src",
-    "test:unit": "vitest run src",
-    "test:integration": "vitest run test/integration"
+    "test:unit": "vitest run src"
   },
   "dependencies": {
     "@bull-board/api": "^6.12.0",
