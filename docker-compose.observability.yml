@@ -1,14 +1,21 @@
-name: inventory-erp-obs
-
 # Stack de observabilidad — Fase 6
 # Uso: docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
-#      docker compose -f docker-compose.yml -f docker-compose.observability.yml --profile observability up -d
+#      Requiere exportar GRAFANA_ADMIN_PASSWORD (obligatoria, sin admin/admin por defecto).
 # Requiere que los servicios expongan /metrics (prom-client) y OTLP (otel-collector)
 
-networks:
-  erp-internal:
-    external: true
-    name: inventory-erp_erp-internal
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-limits-small: &limits-small
+  cpus: "0.50"
+  memory: 512M
+
+x-limits-medium: &limits-medium
+  cpus: "1.0"
+  memory: 1G
 
 volumes:
   prometheus-data:
@@ -24,6 +31,7 @@ services:
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
       - --web.console.libraries=/usr/share/prometheus/console_libraries
       - --web.console.templates=/usr/share/prometheus/consoles
       - --web.enable-lifecycle
@@ -32,13 +40,47 @@ services:
       - ./observability/prometheus/rules.yml:/etc/prometheus/rules.yml:ro
       - prometheus-data:/prometheus
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     networks:
       - erp-internal
+    depends_on:
+      alertmanager:
+        condition: service_started
+    logging: *default-logging
+    deploy:
+      resources:
+        limits: *limits-medium
     restart: unless-stopped
     healthcheck:
       test:
         ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Alertmanager ─────────────────────────────────────────────────────────
+  # Receiver "local": las alertas se ven en la UI/API, sin integraciones externas.
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: alertmanager
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.external-url=http://localhost:9093
+    volumes:
+      - ./observability/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports:
+      - "127.0.0.1:9093:9093"
+    networks:
+      - erp-internal
+    logging: *default-logging
+    deploy:
+      resources:
+        limits: *limits-small
+    restart: unless-stopped
+    healthcheck:
+      test:
+        ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9093/-/healthy"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -48,21 +90,26 @@ services:
     image: grafana/grafana:10.4.0
     container_name: grafana
     environment:
-      GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Define GRAFANA_ADMIN_PASSWORD (no uses admin/admin)}
       GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_FEATURE_TOGGLES_ENABLE: publicDashboards
     volumes:
       - grafana-data:/var/lib/grafana
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports:
-      - "3005:3000"
+      - "127.0.0.1:3005:3000"
     depends_on:
       prometheus:
         condition: service_healthy
     networks:
       - erp-internal
+    logging: *default-logging
+    deploy:
+      resources:
+        limits: *limits-small
     restart: unless-stopped
     healthcheck:
       test:
@@ -83,9 +130,13 @@ services:
       - ./observability/loki/loki.yml:/etc/loki/local-config.yaml:ro
       - loki-data:/loki
     ports:
-      - "3100:3100"
+      - "127.0.0.1:3100:3100"
     networks:
       - erp-internal
+    logging: *default-logging
+    deploy:
+      resources:
+        limits: *limits-medium
     restart: unless-stopped
     healthcheck:
       test:
@@ -95,6 +146,8 @@ services:
       retries: 5
 
   # ── Tempo (traces) ───────────────────────────────────────────────────────
+  # OTLP se publica solo en otel-collector (4317/4318); Tempo no expone esos
+  # puertos al host para evitar duplicados.
   tempo:
     image: grafana/tempo:2.4.0
     container_name: tempo
@@ -103,11 +156,13 @@ services:
       - ./observability/tempo/tempo.yml:/etc/tempo.yaml:ro
       - tempo-data:/tmp/tempo
     ports:
-      - "3200:3200" # Tempo HTTP
-      - "4317:4317" # OTLP gRPC
-      - "4318:4318" # OTLP HTTP
+      - "127.0.0.1:3200:3200" # Tempo HTTP
     networks:
       - erp-internal
+    logging: *default-logging
+    deploy:
+      resources:
+        limits: *limits-medium
     restart: unless-stopped
 
   # ── OTEL Collector ───────────────────────────────────────────────────────
@@ -118,10 +173,10 @@ services:
     volumes:
       - ./observability/otel-collector/otel-collector.yml:/etc/otel-collector.yml:ro
     ports:
-      - "4317:4317" # OTLP gRPC (also tempo, but collector forwards)
-      - "4318:4318" # OTLP HTTP
-      - "8889:8889" # Prometheus metrics (collector self)
-      - "8888:8888" # pprof
+      - "127.0.0.1:4317:4317" # OTLP gRPC
+      - "127.0.0.1:4318:4318" # OTLP HTTP
+      - "127.0.0.1:8889:8889" # Prometheus metrics (collector self)
+      - "127.0.0.1:8888:8888" # pprof
     depends_on:
       tempo:
         condition: service_started
@@ -129,19 +184,13 @@ services:
         condition: service_healthy
     networks:
       - erp-internal
+    logging: *default-logging
+    deploy:
+      resources:
+        limits: *limits-small
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "/healthcheck"]
       interval: 10s
       timeout: 5s
       retries: 5
-
-  # ── Promtail (opcional, para enviar logs de Docker a Loki) ──────────────
-  # promtail:
-  #   image: grafana/promtail:2.9.8
-  #   volumes:
-  #     - ./observability/promtail/promtail.yml:/etc/promtail/config.yml:ro
-  #     - /var/log:/var/log:ro
-  #   command: -config.file=/etc/promtail/config.yml
-  #   networks:
-  #     - erp-internal
