@@ -187,7 +187,6 @@ bootstrap().catch((err) => {
   process.exit(1);
 });
 
-
 async function gracefulShutdown(signal: string): Promise<void> {
   if (isShuttingDown) return;
   setShuttingDown(true);
