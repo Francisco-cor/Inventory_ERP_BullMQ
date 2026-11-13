@@ -87,8 +87,14 @@ export async function obsRoutes(app: FastifyInstance): Promise<void> {
         querystring: {
           type: "object",
           properties: {
-            page: { type: "string" },
-            pageSize: { type: "string" },
+            page: {
+              type: "string",
+              description: "Página (entero 1..1000; valores mayores se recortan a 1000)",
+            },
+            pageSize: {
+              type: "string",
+              description: "Tamaño de página (entero 1..100)",
+            },
             eventName: { type: "string" },
             source: { type: "string" },
           },
@@ -96,12 +102,14 @@ export async function obsRoutes(app: FastifyInstance): Promise<void> {
       },
     },
     async (req, reply) => {
-      const page = parsePositiveInt(req.query.page, 1, 1_000_000);
+      // Tope duro: evita OFFSET gigantes que PostgreSQL resuelve recorriendo
+      // filas. 1000 páginas × 100 eventos cubre de sobra la ventana operativa.
+      const page = parsePositiveInt(req.query.page, 1, 1_000);
       const pageSize = parsePositiveInt(req.query.pageSize, 50, 100);
       if (page === null || pageSize === null) {
         return reply.status(400).send({
           error: "ValidationError",
-          message: "page y pageSize deben ser enteros positivos",
+          message: "page (1..1000) y pageSize (1..100) deben ser enteros positivos",
           statusCode: 400,
           timestamp: new Date().toISOString(),
         });

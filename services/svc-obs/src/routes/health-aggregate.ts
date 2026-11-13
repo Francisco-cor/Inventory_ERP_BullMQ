@@ -29,8 +29,32 @@ async function fetchWithTimeout(
 }
 
 export async function aggregateHealthRoutes(app: FastifyInstance): Promise<void> {
+  // El agregado hace fan-out a 3 servicios; cachearlo 5s evita que varios
+  // clientes (dashboard, probes) amplifiquen la carga. Es una foto corta:
+  // las probe de un servicio concreto deben usar /health/ready directo.
+  const AGGREGATE_CACHE_MS = 5_000;
+  let cache: {
+    expiresAt: number;
+    statusCode: number;
+    payload: Record<string, unknown>;
+  } | null = null;
+
   // Liveness agregado — consulta paralelo a cada servicio
   app.get("/health/aggregate", async (_req, reply) => {
+    // Nunca servir una foto cacheada mientras se está drenando.
+    if (isShuttingDown) {
+      return reply.status(503).send({
+        status: "draining",
+        timestamp: new Date().toISOString(),
+        isShuttingDown: true,
+      });
+    }
+
+    if (cache && cache.expiresAt > Date.now()) {
+      reply.header("X-Health-Cache", "hit");
+      return reply.status(cache.statusCode).send(cache.payload);
+    }
+
     const start = Date.now();
 
     // Self checks promise
@@ -80,15 +104,22 @@ export async function aggregateHealthRoutes(app: FastifyInstance): Promise<void>
     const allOk =
       Object.values(services).every((s) => (s as { status: string }).status === "ok") &&
       !isShuttingDown;
-    const code = allOk ? 200 : 503;
-    return reply.status(code).send({
+    const statusCode = allOk ? 200 : 503;
+    const payload = {
       status: allOk ? "ok" : "degraded",
       timestamp: new Date().toISOString(),
       uptime: process.uptime(),
       isShuttingDown,
       latencyMs: Date.now() - start,
       services,
-    });
+    };
+    cache = {
+      expiresAt: Date.now() + AGGREGATE_CACHE_MS,
+      statusCode,
+      payload,
+    };
+    reply.header("X-Health-Cache", "miss");
+    return reply.status(statusCode).send(payload);
   });
 
   // Readiness — solo self (para K8s readinessProbe). 200 solo si DB+Redis ok y no draining
