@@ -36,7 +36,13 @@ const REDIS_PASSWORD = process.env.REDIS_PASSWORD || undefined;
 const logger: FastifyBaseLogger = createLogger({ service: "svc-obs" });
 const metrics = createMetrics("svc-obs");
 
-const app = Fastify({ loggerInstance: logger });
+const app = Fastify({
+  loggerInstance: logger,
+  // Detrás de nginx: confía en 1 proxy para que request.ip sea el cliente real
+  // y el rate limit no colapse a una sola IP.
+  trustProxy: 1,
+  bodyLimit: 262_144,
+});
 
 let metricsUpdater: NodeJS.Timeout | null = null;
 

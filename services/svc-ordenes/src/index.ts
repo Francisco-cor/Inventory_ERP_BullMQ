@@ -29,7 +29,13 @@ const HOST = process.env.HOST ?? "0.0.0.0";
 
 const logger: FastifyBaseLogger = createLogger({ service: "svc-ordenes" });
 const metrics = createMetrics("svc-ordenes");
-const app = Fastify({ loggerInstance: logger });
+const app = Fastify({
+  loggerInstance: logger,
+  // Detrás de nginx: confía en 1 proxy para que request.ip sea el cliente real
+  // y el rate limit no colapse a una sola IP.
+  trustProxy: 1,
+  bodyLimit: 262_144,
+});
 let metricsUpdater: NodeJS.Timeout | null = null;
 
 async function bootstrap() {
