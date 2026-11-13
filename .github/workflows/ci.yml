@@ -84,9 +84,7 @@ jobs:
       - name: Unit tests + coverage (svc-ordenes)
         run: npm run test:unit --workspace=@erp/svc-ordenes -- --coverage --coverage.reportsDirectory=coverage
       - name: Unit tests + coverage (svc-productos)
-        # La rama `unidad === null` aún no tiene test (otra rama lo añadirá).
-        # El resto de umbrales sigue en 80%; al añadir el test, subir branches a 80.
-        run: npm run test:unit --workspace=@erp/svc-productos -- --coverage --coverage.reportsDirectory=coverage --coverage.thresholds.branches=75
+        run: npm run test:unit --workspace=@erp/svc-productos -- --coverage --coverage.reportsDirectory=coverage
       - name: Unit tests + coverage (svc-stock)
         run: npm run test:unit --workspace=@erp/svc-stock -- --coverage --coverage.reportsDirectory=coverage
       - name: Unit tests + coverage (svc-obs)
