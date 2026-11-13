@@ -1,5 +1,6 @@
 import pg from "pg";
 import { generateProductos } from "./fixtures.js";
+import { upsertProductoWithEvent } from "./product-outbox.js";
 
 const DATABASE_URL =
   process.env.DATABASE_URL ??
@@ -11,15 +12,15 @@ async function seedLarge() {
   try {
     const productos = generateProductos(100, 42);
     console.log(`[seed:large] Insertando ${productos.length} productos...`);
+    await client.query("BEGIN");
     for (const p of productos) {
-      await client.query(
-        `INSERT INTO productos (id, sku, nombre, descripcion, precio, unidad, activo)
-         VALUES ($1, $2, $3, $4, $5, $6, true)
-         ON CONFLICT (id) DO UPDATE SET nombre = EXCLUDED.nombre, precio = EXCLUDED.precio`,
-        [p.id, p.sku, p.nombre, p.descripcion, p.precio, p.unidad]
-      );
+      await upsertProductoWithEvent(client, p);
     }
-    console.log(`[seed:large] ✓ ${productos.length} productos`);
+    await client.query("COMMIT");
+    console.log(`[seed:large] ✓ ${productos.length} productos y eventos producto.creado en outbox`);
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
   } finally {
     await client.end();
   }

@@ -1,4 +1,5 @@
 import pg from "pg";
+import { upsertProductoWithEvent } from "./seed/product-outbox.js";
 
 const DATABASE_URL =
   process.env.DATABASE_URL ??
@@ -52,22 +53,18 @@ async function seed() {
   await client.connect();
   try {
     console.log("[seed:productos] Conectado a", DATABASE_URL.replace(/:.*@/, ":***@"));
+    await client.query("BEGIN");
     for (const p of SEED_PRODUCTOS) {
-      await client.query(
-        `INSERT INTO productos (id, sku, nombre, descripcion, precio, unidad, activo)
-         VALUES ($1, $2, $3, $4, $5, $6, true)
-         ON CONFLICT (id) DO UPDATE SET
-           sku = EXCLUDED.sku,
-           nombre = EXCLUDED.nombre,
-           descripcion = EXCLUDED.descripcion,
-           precio = EXCLUDED.precio,
-           unidad = EXCLUDED.unidad,
-           activo = true`,
-        [p.id, p.sku, p.nombre, p.descripcion, p.precio, p.unidad]
-      );
-      console.log(`[seed:productos] ✓ ${p.sku} — ${p.nombre}`);
+      await upsertProductoWithEvent(client, p);
+      console.log(`[seed:productos] ✓ ${p.sku} — ${p.nombre} (producto + producto.creado)`);
     }
-    console.log(`[seed:productos] ${SEED_PRODUCTOS.length} productos seeded (idempotente)`);
+    await client.query("COMMIT");
+    console.log(
+      `[seed:productos] ${SEED_PRODUCTOS.length} productos y eventos producto.creado en outbox (idempotente)`
+    );
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
   } finally {
     await client.end();
   }
