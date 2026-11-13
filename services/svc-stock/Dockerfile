@@ -36,6 +36,20 @@ RUN npm run build --workspace=@erp/metrics
 COPY packages/tracing ./packages/tracing
 RUN npm run build --workspace=@erp/tracing
 
+FROM base AS prod-deps
+COPY package.json package-lock.json* tsconfig.base.json ./
+COPY packages/shared-types/package.json ./packages/shared-types/
+COPY packages/event-bus/package.json ./packages/event-bus/
+COPY packages/env/package.json ./packages/env/
+COPY packages/auth/package.json ./packages/auth/
+COPY packages/db-migrate/package.json ./packages/db-migrate/
+COPY packages/resilience/package.json ./packages/resilience/
+COPY packages/logger/package.json ./packages/logger/
+COPY packages/metrics/package.json ./packages/metrics/
+COPY packages/tracing/package.json ./packages/tracing/
+COPY services/svc-stock/package.json ./services/svc-stock/
+RUN npm ci --omit=dev --workspaces --include-workspace-root
+
 FROM build-shared AS build-svc
 COPY services/svc-stock ./services/svc-stock
 RUN npm run build --workspace=services/svc-stock
@@ -64,7 +78,7 @@ COPY --from=build-shared /app/packages/tracing/package.json ./packages/tracing/
 COPY --from=build-svc    /app/services/svc-stock/dist ./services/svc-stock/dist
 COPY --from=build-svc    /app/services/svc-stock/migrations ./services/svc-stock/migrations
 COPY --from=build-svc    /app/services/svc-stock/package.json ./services/svc-stock/
-COPY --from=deps         /app/node_modules ./node_modules
+COPY --from=prod-deps    /app/node_modules ./node_modules
 COPY package.json ./
 
 WORKDIR /app/services/svc-stock

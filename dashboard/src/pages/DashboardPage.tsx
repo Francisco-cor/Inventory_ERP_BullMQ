@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { useState, useCallback } from "react";
 import { useSse } from "../hooks/useSse.js";
 import { useOrdersSla } from "../hooks/useOrders.js";
@@ -9,8 +10,8 @@ import { SlaChart } from "../components/SlaChart.js";
 import { StockLevelChart } from "../components/StockLevelChart.js";
 import { useToast } from "../components/ui/toast.js";
 
-const SSE_URL = "/api/v1/obs/events/stream";
-const API_BASE = "";
+const API_BASE: string = import.meta.env.VITE_API_BASE ?? "";
+const SSE_URL = `${API_BASE}/api/v1/obs/events/stream`;
 
 export function DashboardPage() {
   const [slaWarningIds, setSlaWarningIds] = useState<Set<string>>(new Set());

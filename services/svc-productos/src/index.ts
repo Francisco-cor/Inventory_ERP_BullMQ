@@ -21,6 +21,7 @@ import {
   startMetricsUpdater,
 } from "@erp/metrics";
 import { initTracing, shutdownTracing } from "@erp/tracing";
+import { isShuttingDown, setShuttingDown } from "./state.js";
 import { requireAdmin } from "./plugins/auth.js";
 
 const PORT = Number(process.env.PORT ?? 3001);
@@ -28,7 +29,13 @@ const HOST = process.env.HOST ?? "0.0.0.0";
 
 const logger: FastifyBaseLogger = createLogger({ service: "svc-productos" });
 const metrics = createMetrics("svc-productos");
-const app = Fastify({ loggerInstance: logger });
+const app = Fastify({
+  loggerInstance: logger,
+  // Detrás de nginx: confía en 1 proxy para que request.ip sea el cliente real
+  // y el rate limit no colapse a una sola IP.
+  trustProxy: 1,
+  bodyLimit: 262_144,
+});
 let metricsUpdater: NodeJS.Timeout | null = null;
 
 async function bootstrap() {
@@ -178,11 +185,9 @@ bootstrap().catch((err) => {
   process.exit(1);
 });
 
-export let isShuttingDown = false;
-
 async function gracefulShutdown(signal: string): Promise<void> {
   if (isShuttingDown) return;
-  isShuttingDown = true;
+  setShuttingDown(true);
   logger.info(`[shutdown] ${signal} received — draining (10s timeout)`);
   const timeout = setTimeout(() => {
     logger.error("[shutdown] forced exit after 10s");

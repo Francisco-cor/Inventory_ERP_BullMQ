@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { useParams, Link } from "react-router-dom";
 import { useOrderDetail } from "../hooks/useOrders.js";
 import { useSse } from "../hooks/useSse.js";
@@ -6,8 +7,8 @@ import { Badge } from "../components/ui/badge.js";
 import { Skeleton } from "../components/ui/skeleton.js";
 import { Button } from "../components/ui/button.js";
 
-const API_BASE = "";
-const SSE_URL = "/api/v1/obs/events/stream";
+const API_BASE: string = import.meta.env.VITE_API_BASE ?? "";
+const SSE_URL = `${API_BASE}/api/v1/obs/events/stream`;
 
 export function OrderDetailPage() {
   const { id } = useParams<{ id: string }>();

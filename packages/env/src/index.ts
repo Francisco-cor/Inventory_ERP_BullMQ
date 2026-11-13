@@ -64,11 +64,22 @@ const BaseEnvSchema = z
     OTEL_DIAG: z.string().optional(),
   })
   .superRefine((data, ctx) => {
-    if (data.NODE_ENV === "production" && !data.ADMIN_API_KEY) {
+    if (data.NODE_ENV !== "production") return;
+    if (!data.ADMIN_API_KEY) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["ADMIN_API_KEY"],
         message: "ADMIN_API_KEY es requerido en production (fail-closed)",
+      });
+      return;
+    }
+    // 32 caracteres es el mínimo razonable para una clave aleatoria
+    // (p. ej. `openssl rand -hex 32`); evita valores tipo "changeme".
+    if (data.ADMIN_API_KEY.length < 32) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["ADMIN_API_KEY"],
+        message: "ADMIN_API_KEY debe tener al menos 32 caracteres en production",
       });
     }
   });

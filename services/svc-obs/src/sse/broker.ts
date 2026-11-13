@@ -170,6 +170,18 @@ export function getSseAdapter(): SseAdapter {
 }
 
 export async function closeSseBroker(): Promise<void> {
+  // Termina las respuestas SSE abiertas antes de app.close(): si quedan
+  // conexiones vivas, Fastify espera indefinidamente y el drain agota su
+  // timeout. El handler "close" de cada request limpia su ping.
+  for (const res of clients.values()) {
+    try {
+      if (!res.writableEnded) res.end();
+    } catch {
+      void 0;
+    }
+  }
+  clients.clear();
+
   const tasks: Promise<unknown>[] = [];
   if (pub) tasks.push(pub.quit().catch(() => void 0));
   if (sub) tasks.push(sub.quit().catch(() => void 0));

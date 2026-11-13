@@ -2,6 +2,12 @@ import pg from "pg";
 import { isInfrastructureFailure, waitForWithJitter, CircuitBreaker } from "@erp/resilience";
 import { config } from "../config.js";
 
+// node-postgres entrega NUMERIC (OID 1700) como string para no perder
+// precisión. En este dominio los importes son dinero con 2 decimales y caben
+// holgadamente en un double (< 2^53), así que se exponen como number para
+// evitar conversiones manuales (y comparaciones erróneas) en las rutas.
+pg.types.setTypeParser(pg.types.TypeId.NUMERIC, (value: string) => Number(value));
+
 const { Pool } = pg;
 
 const rawPool = new Pool({

@@ -16,14 +16,29 @@ export function useSse({ sseUrl, onSlaWarning, onEvent }: UseSseOptions) {
   const queryClient = useQueryClient();
   const onSlaRef = useRef(onSlaWarning);
   const onEventRef = useRef(onEvent);
+  const seenIdsRef = useRef<Set<string>>(new Set());
   onSlaRef.current = onSlaWarning;
   onEventRef.current = onEvent;
 
   const appendEvent = useCallback(
     (entry: EventEntry) => {
+      // El broker reenvía los últimos 50 eventos en cada reconexión y puede
+      // entregar el mismo evento por "event" y por "message": deduplicar por
+      // eventId evita filas repetidas y refetches innecesarios.
+      if (entry.eventId) {
+        if (seenIdsRef.current.has(entry.eventId)) return;
+        seenIdsRef.current.add(entry.eventId);
+      }
+
       setEvents((prev) => {
         const next = [...prev, entry];
-        return next.length > MAX_EVENTS ? next.slice(-MAX_EVENTS) : next;
+        if (next.length <= MAX_EVENTS) return next;
+        const overflow = next.length - MAX_EVENTS;
+        for (let i = 0; i < overflow; i++) {
+          const dropped = next[i];
+          if (dropped.eventId) seenIdsRef.current.delete(dropped.eventId);
+        }
+        return next.slice(-MAX_EVENTS);
       });
       onEventRef.current?.(entry);
       // Invalidate queries that depend on events — replaces polling (8.2)
@@ -108,7 +123,10 @@ export function useSse({ sseUrl, onSlaWarning, onEvent }: UseSseOptions) {
     };
   }, [sseUrl, appendEvent, queryClient]);
 
-  const clear = useCallback(() => setEvents([]), []);
+  const clear = useCallback(() => {
+    seenIdsRef.current.clear();
+    setEvents([]);
+  }, []);
 
   return { events, connected, clear };
 }

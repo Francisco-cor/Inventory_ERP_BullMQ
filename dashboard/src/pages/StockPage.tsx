@@ -1,9 +1,10 @@
+/// <reference types="vite/client" />
 import { useStockAlerts } from "../hooks/useStock.js";
 import { Card, CardHeader, CardTitle, CardContent } from "../components/ui/card.js";
 import { StockLevelChart } from "../components/StockLevelChart.js";
 import { TableSkeleton } from "../components/ui/skeleton.js";
 
-const API_BASE = "";
+const API_BASE: string = import.meta.env.VITE_API_BASE ?? "";
 
 export function StockPage() {
   const { data: alerts = [], isLoading } = useStockAlerts(API_BASE);

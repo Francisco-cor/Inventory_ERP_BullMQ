@@ -1,14 +1,18 @@
 import { z } from "zod";
 
+export const MAX_LINEAS_ORDEN = 100;
+export const MAX_CANTIDAD_LINEA = 1_000_000;
+export const MAX_PRECIO_UNITARIO = 100_000_000;
+
 export const LineaOrdenSchema = z.object({
   productoId: z.string().uuid(),
-  sku: z.string().min(1),
-  cantidad: z.number().int().positive(),
-  precioUnitario: z.number().nonnegative(),
+  sku: z.string().min(1).max(100),
+  cantidad: z.number().int().min(1).max(MAX_CANTIDAD_LINEA),
+  precioUnitario: z.number().min(0).max(MAX_PRECIO_UNITARIO),
 });
 
 export const CrearOrdenSchema = z.object({
-  lineas: z.array(LineaOrdenSchema).min(1),
+  lineas: z.array(LineaOrdenSchema).min(1).max(MAX_LINEAS_ORDEN),
 });
 
 export type CrearOrdenDTO = z.infer<typeof CrearOrdenSchema>;

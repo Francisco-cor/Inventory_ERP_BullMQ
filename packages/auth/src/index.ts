@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import helmet from "@fastify/helmet";
 import cors from "@fastify/cors";
 import jwt from "jsonwebtoken";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 // ─── Tipos ───────────────────────────────────────────────────────────────────
 
@@ -66,6 +67,17 @@ export async function registerSecurity(app: FastifyInstance): Promise<void> {
 // ─── API Key ─────────────────────────────────────────────────────────────────
 
 /**
+ * Compara dos strings en tiempo constante.
+ * Se hashean ambos valores para que `timingSafeEqual` reciba buffers del mismo
+ * tamaño (32 bytes) sin exponer la longitud real de la clave esperada.
+ */
+function secureEquals(a: string, b: string): boolean {
+  const aDigest = createHash("sha256").update(a, "utf8").digest();
+  const bDigest = createHash("sha256").update(b, "utf8").digest();
+  return timingSafeEqual(aDigest, bDigest);
+}
+
+/**
  * Enforces X-Api-Key.
  * - Si ADMIN_API_KEY no está configurada:
  *   - en development/test: bypass (modo dev)
@@ -90,8 +102,10 @@ export async function requireApiKey(request: FastifyRequest, reply: FastifyReply
     return; // dev/test bypass
   }
 
-  const provided = request.headers["x-api-key"] as string | undefined;
-  if (provided !== expected) {
+  const header = request.headers["x-api-key"];
+  const provided = Array.isArray(header) ? header[0] : header;
+  if (!provided || provided.length !== expected.length || !secureEquals(provided, expected)) {
+    request.log.warn({ ip: request.ip }, "[auth] API key inválida o ausente");
     return reply.status(401).send({
       error: "Unauthorized",
       message: "API key inválida o ausente. Incluya el header X-Api-Key.",
@@ -149,10 +163,12 @@ export async function requireJwt(request: FastifyRequest, reply: FastifyReply): 
       email: payload.email as string | undefined,
     };
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Token inválido";
+    // El detalle (firma, expiración, formato) queda solo en el log: no se
+    // devuelve al cliente para no ayudar a quien está probando tokens.
+    request.log.warn({ err }, "[auth] JWT verification failed");
     return reply.status(401).send({
       error: "Unauthorized",
-      message: `JWT inválido: ${message}`,
+      message: "Token JWT inválido o expirado",
       statusCode: 401,
       timestamp: new Date().toISOString(),
     });
