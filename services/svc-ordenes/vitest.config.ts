@@ -9,7 +9,9 @@ export default defineConfig({
       provider: "v8",
       reportsDirectory: "./coverage",
       reporter: ["text", "lcov", "html"],
-      include: ["src/domain/**/*"],
+      // Only pure domain modules with direct unit tests; impure DB/relay modules
+      // are exercised by integration/e2e suites instead of inflating this number.
+      include: ["src/domain/**/*.ts"],
       thresholds: {
         lines: 80,
         branches: 80,

@@ -99,6 +99,7 @@ export async function adminRoutes(app: FastifyInstance) {
                last_error = NULL,
                lease_token = NULL,
                lease_until = NULL,
+               next_attempt_at = NULL,
                dead_lettered_at = NULL
            WHERE outbox_id = $1 AND destination = $2`,
           [entry.outbox_id, entry.destination]

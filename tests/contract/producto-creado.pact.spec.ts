@@ -1,77 +1,92 @@
 import { describe, it, expect } from "vitest";
-import { z } from "zod";
-import { validateEventPayload } from "@erp/event-bus";
+import { CURRENT_SCHEMA_VERSION, validateEventPayload } from "@erp/event-bus";
+import { toProductoCreadoEvent } from "../../services/svc-productos/src/domain/producto-event.js";
 
 /**
  * Contract test — producto.creado
  * Producer: svc-productos (emite producto.creado)
- * Consumer: svc-stock (consume producto.creado para crear stock)
- * Verificación: payload Zod + pact-like (sin broker externo, validación de schema)
- * Fase 7.3: si el contrato cambia, este test falla en CI antes de deploy
+ * Consumers: svc-ordenes (proyección de catálogo) y svc-stock (stock inicial)
+ *
+ * No hay Pact broker real en este repositorio: el contrato se valida con el
+ * schema Zod compartido de @erp/event-bus y con el conversor real del productor.
  */
 
-// Esquema del evento producto.creado (debe coincidir con packages/event-bus/src/schemas.ts)
-const ProductoCreadoPayloadSchema = z.object({
-  producto: z.object({
-    id: z.string().uuid(),
-    sku: z.string().min(1),
-    nombre: z.string().min(1),
-    precio: z.number().nonnegative(),
-    unidad: z.string().min(1),
-  }),
-});
-
-describe("contract — producto.creado", () => {
-  const validPayload = {
-    producto: {
-      id: "11111111-1111-4111-8111-111111111001",
-      sku: "SKU-CONTRACT-001",
-      nombre: "Producto Contrato",
-      precio: 99.99,
-      unidad: "pza",
-    },
+describe("contract — producto.creado (schema compartido + conversor real)", () => {
+  const productoRow = {
+    id: "11111111-1111-4111-8111-111111111001",
+    sku: "SKU-CONTRACT-001",
+    nombre: "Producto Contrato",
+    descripcion: "Descripción de contrato",
+    precio: "99.99",
+    unidad: "pza",
+    activo: true,
   };
 
-  it("producer: svc-productos emite payload válido", () => {
-    expect(() => validateEventPayload("producto.creado", validPayload)).not.toThrow();
-    // Zod directo
-    expect(ProductoCreadoPayloadSchema.safeParse(validPayload).success).toBe(true);
+  it("producer: el conversor real genera un payload que valida el contrato", () => {
+    const payload = toProductoCreadoEvent(productoRow);
+
+    expect(() => validateEventPayload("producto.creado", payload)).not.toThrow();
+    expect(payload.producto).toMatchObject({
+      id: productoRow.id,
+      sku: productoRow.sku,
+      nombre: productoRow.nombre,
+      descripcion: productoRow.descripcion,
+      precio: 99.99,
+      unidad: "pza",
+      activo: true,
+    });
   });
 
-  it("consumer: svc-stock acepta payload válido", () => {
-    // Simula consumer validando antes de procesar
-    const parsed = ProductoCreadoPayloadSchema.safeParse(validPayload);
-    expect(parsed.success).toBe(true);
-    if (parsed.success) {
-      expect(parsed.data.producto.sku).toBe("SKU-CONTRACT-001");
-    }
+  it("consumer: el payload real es aceptado por el schema compartido", () => {
+    const payload = toProductoCreadoEvent(productoRow);
+
+    expect(() => validateEventPayload("producto.creado", payload)).not.toThrow();
+    expect(payload.producto.sku).toBe("SKU-CONTRACT-001");
   });
 
-  it("contrato: sku vacío es rechazado por producer y consumer", () => {
-    const invalid = { producto: { ...validPayload.producto, sku: "" } };
-    expect(ProductoCreadoPayloadSchema.safeParse(invalid).success).toBe(false);
+  it("contrato: unidad NULL se omite y sigue siendo válido", () => {
+    const payload = toProductoCreadoEvent({ ...productoRow, unidad: null });
+
+    expect(payload.producto).not.toHaveProperty("unidad");
+    expect(() => validateEventPayload("producto.creado", payload)).not.toThrow();
+  });
+
+  it("contrato: descripcion NULL se omite y sigue siendo válido", () => {
+    const payload = toProductoCreadoEvent({ ...productoRow, descripcion: null });
+
+    expect(payload.producto).not.toHaveProperty("descripcion");
+    expect(() => validateEventPayload("producto.creado", payload)).not.toThrow();
+  });
+
+  it("contrato: sku vacío es rechazado por el consumer", () => {
+    const payload = toProductoCreadoEvent(productoRow);
+    const invalid = { producto: { ...payload.producto, sku: "" } };
+
     expect(() => validateEventPayload("producto.creado", invalid)).toThrow();
   });
 
   it("contrato: precio negativo es rechazado", () => {
-    const invalid = { producto: { ...validPayload.producto, precio: -1 } };
-    expect(ProductoCreadoPayloadSchema.safeParse(invalid).success).toBe(false);
-  });
+    const payload = toProductoCreadoEvent(productoRow);
+    const invalid = { producto: { ...payload.producto, precio: -1 } };
 
-  it("contrato: campo extra no rompe (backward compatible)", () => {
-    const withExtra = { producto: { ...validPayload.producto, descripcion: "extra" } };
-    // Zod por defecto ignora extra si no es strict; nuestro schema no es strict, debe pasar
-    expect(ProductoCreadoPayloadSchema.safeParse(withExtra).success).toBe(true);
+    expect(() => validateEventPayload("producto.creado", invalid)).toThrow();
   });
 
   it("contrato: id no-uuid es rechazado", () => {
-    const invalid = { producto: { ...validPayload.producto, id: "not-uuid" } };
-    expect(ProductoCreadoPayloadSchema.safeParse(invalid).success).toBe(false);
+    const payload = toProductoCreadoEvent(productoRow);
+    const invalid = { producto: { ...payload.producto, id: "not-uuid" } };
+
+    expect(() => validateEventPayload("producto.creado", invalid)).toThrow();
   });
 
-  // Pact-like: verifica que el evento tenga versionado
-  it("pact: event incluye schemaVersion", async () => {
-    const { CURRENT_SCHEMA_VERSION } = await import("@erp/event-bus");
+  it("contrato: campo extra no rompe (backward compatible)", () => {
+    const payload = toProductoCreadoEvent(productoRow);
+    const withExtra = { producto: { ...payload.producto, extra: "ignorado" } };
+
+    expect(() => validateEventPayload("producto.creado", withExtra)).not.toThrow();
+  });
+
+  it("contrato: la versión de schema es la actual", () => {
     expect(CURRENT_SCHEMA_VERSION).toBe("1.0");
   });
 });

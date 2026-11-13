@@ -9,8 +9,8 @@
  *   2. Initialize stock for that product (svc-stock)
  *   3. Create an order (svc-ordenes) → triggers event chain
  *   4. Wait for orden.confirmada on the SSE stream (svc-obs)
- *   5. Verify stock decreased (svc-stock)
- *   6. Verify svc-obs recorded the events
+ *   5. Verify the exact stock split (disponible/reservado) after confirmation
+ *   6. Verify the event chain filtered by this order id
  */
 
 import http from "node:http";
@@ -33,6 +33,42 @@ async function poll<T>(
     await new Promise((r) => setTimeout(r, intervalMs));
   }
   throw new Error(`poll() timed out after ${maxMs}ms`);
+}
+
+interface ObsEvent {
+  eventName: string;
+  payload: Record<string, unknown>;
+}
+
+async function fetchEvents(eventName: string): Promise<ObsEvent[]> {
+  const res = await api.get("/api/v1/obs/events").query({ eventName, pageSize: 100 }).expect(200);
+  return res.body.data as ObsEvent[];
+}
+
+async function findEvent(
+  eventName: string,
+  matches: (payload: Record<string, unknown>) => boolean,
+  maxMs = 30_000
+): Promise<ObsEvent> {
+  return poll(
+    async () => {
+      const events = await fetchEvents(eventName);
+      return events.find((event) => matches(event.payload)) ?? null;
+    },
+    { maxMs }
+  );
+}
+
+function nestedOrdenId(payload: Record<string, unknown>): string | undefined {
+  const orden = payload["orden"];
+  if (typeof orden !== "object" || orden === null) return undefined;
+  const id = (orden as Record<string, unknown>)["id"];
+  return typeof id === "string" ? id : undefined;
+}
+
+function payloadOrdenId(payload: Record<string, unknown>): string | undefined {
+  const id = payload["ordenId"];
+  return typeof id === "string" ? id : undefined;
 }
 
 /**
@@ -126,6 +162,16 @@ function sseEventWith(eventName: string, payloadKey: string, payloadValue: strin
 
 const SSE_URL = `${BASE}/api/v1/obs/events/stream`;
 
+interface StockRow {
+  disponible: number;
+  reservado: number;
+}
+
+async function getStock(productoId: string): Promise<StockRow> {
+  const res = await api.get(`/api/v1/stock/${productoId}`).expect(200);
+  return res.body.data as StockRow;
+}
+
 // ── Tests ──────────────────────────────────────────────────────────────────────
 
 describe("ERP — full order flow", () => {
@@ -157,7 +203,6 @@ describe("ERP — full order flow", () => {
   // svc-stock initializes a stock row when it receives the producto.creado event.
   // Poll until the row is ready, then adjust to the desired initial quantity.
   test("2. POST /api/v1/stock/:productoId/ajustar — initialize stock", async () => {
-    // Wait for svc-stock to process the producto.creado event and create the row
     await poll(async () => {
       const res = await api.get(`/api/v1/stock/${productoId}`);
       return res.status === 200 ? true : null;
@@ -173,6 +218,7 @@ describe("ERP — full order flow", () => {
       .expect(200);
 
     expect(res.body.data.disponible).toBe(STOCK_INI);
+    expect(res.body.data.reservado).toBe(0);
   });
 
   // ── Step 3: Create order ───────────────────────────────────────────────────
@@ -203,33 +249,41 @@ describe("ERP — full order flow", () => {
   test("4. SSE stream — orden.confirmada received for this order", async () => {
     await waitForSseEvent(SSE_URL, sseEventWith("orden.confirmada", "ordenId", ordenId), 30_000);
 
-    // Confirm the REST state is also updated
     const res = await api.get(`/api/v1/ordenes/${ordenId}`).expect(200);
     expect(res.body.data.estado).toBe("confirmada");
   });
 
-  // ── Step 5: Stock decreased ────────────────────────────────────────────────
-  test("5. GET /api/v1/stock/:productoId — stock decremented by order cantidad", async () => {
-    const res = await api.get(`/api/v1/stock/${productoId}`).expect(200);
+  // ── Step 5: Exact stock split after confirmation ───────────────────────────
+  test("5. GET /api/v1/stock/:productoId — disponible and reservado are exact", async () => {
+    // The reservation moves units from disponible to reservado; confirmation
+    // does not consume them, so both values must match exactly.
+    const stock = await poll(async () => {
+      const current = await getStock(productoId);
+      return current.disponible === STOCK_INI - CANTIDAD && current.reservado === CANTIDAD
+        ? current
+        : null;
+    });
 
-    const { disponible, reservado } = res.body.data as { disponible: number; reservado: number };
-    // After confirmation the order consumed the stock; total must reflect it
-    expect(disponible + reservado).toBeLessThanOrEqual(STOCK_INI);
-    expect(disponible + reservado).toBeGreaterThanOrEqual(STOCK_INI - CANTIDAD);
+    expect(stock.disponible).toBe(STOCK_INI - CANTIDAD);
+    expect(stock.reservado).toBe(CANTIDAD);
   });
 
-  // ── Step 6: Observability recorded the events ──────────────────────────────
-  test("6. GET /api/v1/obs/events — svc-obs recorded the event chain", async () => {
-    // Give svc-obs a moment to process events from its queue
-    await new Promise((r) => setTimeout(r, 1_000));
+  // ── Step 6: Observability recorded the event chain for this order ──────────
+  test("6. GET /api/v1/obs/events — event chain belongs to this order", async () => {
+    const creada = await findEvent("orden.creada", (payload) => nestedOrdenId(payload) === ordenId);
+    expect(creada).toBeDefined();
 
-    const res = await api.get("/api/v1/obs/events").query({ pageSize: 100 }).expect(200);
+    const reservado = await findEvent(
+      "stock.reservado",
+      (payload) => payloadOrdenId(payload) === ordenId
+    );
+    expect(reservado).toBeDefined();
 
-    const eventNames: string[] = res.body.data.map((e: { eventName: string }) => e.eventName);
-
-    expect(eventNames).toContain("orden.creada");
-    expect(eventNames).toContain("stock.reservado");
-    expect(eventNames).toContain("orden.confirmada");
+    const confirmada = await findEvent(
+      "orden.confirmada",
+      (payload) => payloadOrdenId(payload) === ordenId
+    );
+    expect(confirmada).toBeDefined();
   });
 });
 
@@ -239,6 +293,7 @@ describe("ERP — insufficient stock flow", () => {
   let productoId: string;
   let ordenId: string;
   const SKU = `E2E-NOSTOCK-${Date.now()}`;
+  const REQUERIDO = 999;
 
   test("1. Create product with zero stock", async () => {
     const res = await api
@@ -254,7 +309,7 @@ describe("ERP — insufficient stock flow", () => {
       .post("/api/v1/ordenes")
       .set("X-Api-Key", API_KEY)
       .send({
-        lineas: [{ productoId, sku: SKU, cantidad: 999, precioUnitario: 1.0 }],
+        lineas: [{ productoId, sku: SKU, cantidad: REQUERIDO, precioUnitario: 1.0 }],
       })
       .expect(201);
     ordenId = res.body.data.id;
@@ -268,19 +323,33 @@ describe("ERP — insufficient stock flow", () => {
     expect(res.body.data.estado).toBe("cancelada");
   });
 
-  test("4. svc-obs recorded stock.insuficiente", async () => {
-    await new Promise((r) => setTimeout(r, 1_000));
-    const res = await api
-      .get("/api/v1/obs/events")
-      .query({ eventName: "stock.insuficiente", pageSize: 10 })
-      .expect(200);
-    expect(res.body.data.length).toBeGreaterThan(0);
+  test("4. svc-obs recorded stock.insuficiente associated with this order", async () => {
+    const insuficiente = await findEvent(
+      "stock.insuficiente",
+      (payload) => payloadOrdenId(payload) === ordenId
+    );
+
+    expect(insuficiente.eventName).toBe("stock.insuficiente");
+    expect(insuficiente.payload).toMatchObject({
+      ordenId,
+      sku: SKU,
+      requerido: REQUERIDO,
+      disponible: 0,
+    });
+
+    const cancelada = await findEvent(
+      "orden.cancelada",
+      (payload) => payloadOrdenId(payload) === ordenId
+    );
+    expect(cancelada).toBeDefined();
   });
 });
 
 // ── Idempotency-Key (Fase 2) ───────────────────────────────────────────────────
 describe("ERP — Idempotency-Key", () => {
   const SKU = `E2E-IDEMP-${Date.now()}`;
+  const STOCK_INI = 10;
+  const CANTIDAD = 1;
   let productoId: string;
 
   test("setup: create product for idempotency test", async () => {
@@ -298,13 +367,15 @@ describe("ERP — Idempotency-Key", () => {
     await api
       .post(`/api/v1/stock/${productoId}/ajustar`)
       .set("X-Api-Key", API_KEY)
-      .send({ delta: 10, motivo: "seed idemp" })
+      .send({ delta: STOCK_INI, motivo: "seed idemp" })
       .expect(200);
   });
 
   test("POST /ordenes con Idempotency-Key duplicado → 200 sin duplicar", async () => {
     const key = `test-idemp-${Date.now()}-${Math.random()}`;
-    const payload = { lineas: [{ productoId, sku: SKU, cantidad: 1, precioUnitario: 10 }] };
+    const payload = {
+      lineas: [{ productoId, sku: SKU, cantidad: CANTIDAD, precioUnitario: 10 }],
+    };
 
     const r1 = await api
       .post("/api/v1/ordenes")
@@ -312,7 +383,7 @@ describe("ERP — Idempotency-Key", () => {
       .set("Idempotency-Key", key)
       .send(payload)
       .expect(201);
-    const id1 = r1.body.data.id;
+    const id1 = r1.body.data.id as string;
     expect(id1).toBeDefined();
 
     // Segundo POST con misma key debe ser idempotente (200, mismo id)
@@ -322,29 +393,29 @@ describe("ERP — Idempotency-Key", () => {
       .set("Idempotency-Key", key)
       .send(payload)
       .expect(200);
-    const id2 = r2.body.data.id ?? r2.body.id;
-    // Si el servicio implementa Idempotency-Key correctamente, id2 === id1
-    // Si no, al menos no debe crear duplicado con mismo contenido (verificamos que ambas responden sin 201 duplicado)
-    // Aceptamos 200 o 201 pero con mismo id si es idempotente
-    if (r2.status === 200) {
-      expect(id2).toBe(id1);
-    }
+    expect(r2.body.data.id).toBe(id1);
 
-    // Verificar que solo hay una orden con ese Idempotency-Key (poll por id)
-    const fetched = await api.get(`/api/v1/ordenes/${id1}`).expect(200);
-    expect(fetched.body.data.id).toBe(id1);
+    // Solo debe existir una orden con ese id.
+    const list = await api.get("/api/v1/ordenes").query({ pageSize: 100 }).expect(200);
+    const matches = (list.body.data as Array<{ id: string }>).filter((orden) => orden.id === id1);
+    expect(matches).toHaveLength(1);
+
+    // Y solo debe haberse reservado stock una vez.
+    await waitForSseEvent(SSE_URL, sseEventWith("orden.confirmada", "ordenId", id1), 30_000);
+    const stock = await poll(async () => {
+      const current = await getStock(productoId);
+      return current.disponible === STOCK_INI - CANTIDAD && current.reservado === CANTIDAD
+        ? current
+        : null;
+    });
+    expect(stock.disponible).toBe(STOCK_INI - CANTIDAD);
+    expect(stock.reservado).toBe(CANTIDAD);
   });
 
-  test("GET /health/ready y /health/live responden 200", async () => {
-    for (const svc of ["productos", "ordenes", "stock"]) {
-      await api
-        .get(`/api/v1/${svc}/health/ready`)
-        .expect(200)
-        .catch(() => api.get(`/health/${svc}`).expect(200));
+  test("GET /health/:servicio y /health/ready responden 200", async () => {
+    for (const servicio of ["productos", "ordenes", "stock", "obs"]) {
+      await api.get(`/health/${servicio}`).expect(200);
     }
-    await api
-      .get("/health/ready")
-      .expect(200)
-      .catch(() => api.get("/health").expect(200));
+    await api.get("/health/ready").expect(200);
   });
 });

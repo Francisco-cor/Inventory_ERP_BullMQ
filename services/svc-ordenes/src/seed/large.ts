@@ -37,10 +37,13 @@ async function seedLarge() {
       const ordenId = randomUUID();
       await client.query("BEGIN");
       try {
-        await client.query(`INSERT INTO ordenes (id, estado, total) VALUES ($1, 'pendiente', $2)`, [
-          ordenId,
-          cantidad * precioUnitario,
-        ]);
+        // Historical synthetic rows: they never went through the stock saga, so
+        // they are inserted as already confirmed instead of leaving a backlog of
+        // fake pending orders that no consumer will ever process.
+        await client.query(
+          `INSERT INTO ordenes (id, estado, total) VALUES ($1, 'confirmada', $2)`,
+          [ordenId, cantidad * precioUnitario]
+        );
         await client.query(
           `INSERT INTO lineas_orden (id, orden_id, producto_id, sku, cantidad, precio_unitario)
            VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -60,7 +63,7 @@ async function seedLarge() {
       }
     }
     console.log(
-      `[seed:large:ordenes] ✓ ${count} órdenes (estado=pendiente, sin eventos — para inspección/load)`
+      `[seed:large:ordenes] ✓ ${count} órdenes históricas sintéticas (estado=confirmada, sin saga ni eventos)`
     );
     console.log(
       "[seed:large:ordenes] Para flujo completo con eventos, usar POST /api/v1/ordenes o k6 load test"

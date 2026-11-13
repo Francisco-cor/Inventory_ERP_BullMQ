@@ -30,4 +30,18 @@ describe("toProductoCreadoEvent", () => {
 
     expect(result.producto).toMatchObject({ descripcion: "Descripción", unidad: "pza" });
   });
+
+  it("omite la unidad cuando PostgreSQL devuelve NULL", () => {
+    const result = toProductoCreadoEvent({
+      id: "00000000-0000-4000-8000-000000000001",
+      sku: "SKU-1",
+      nombre: "Producto",
+      descripcion: "Descripción",
+      precio: 10,
+      unidad: null,
+      activo: true,
+    });
+
+    expect(result.producto).not.toHaveProperty("unidad");
+  });
 });

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { EVENTS, validateEventPayload } from "@erp/event-bus";
+import { CURRENT_SCHEMA_VERSION, EVENTS, validateEventPayload } from "@erp/event-bus";
 import type { EventName } from "@erp/shared-types";
 import { pool } from "../db/pool.js";
 import type { PoolClient } from "pg";
@@ -20,9 +20,9 @@ export async function publishEvent<T>(
 
   const doInsert = async (c: PoolClient | typeof pool) => {
     await c.query(
-      `INSERT INTO outbox (id, nombre_evento, payload, correlation_id)
-       VALUES ($1, $2, $3, $4)`,
-      [eventId, name, payloadJson, corr]
+      `INSERT INTO outbox (id, nombre_evento, payload, correlation_id, schema_version)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [eventId, name, payloadJson, corr, CURRENT_SCHEMA_VERSION]
     );
     await c.query(
       `INSERT INTO eventos_emitidos (id, nombre_evento, payload, correlation_id, estado)
