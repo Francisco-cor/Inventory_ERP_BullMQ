@@ -30,6 +30,11 @@ const migrations = [
     file: "008_outbox_deliveries.sql",
     downFile: "008_outbox_deliveries_down.sql",
   },
+  {
+    version: "009_order_cancellations",
+    file: "009_order_cancellations.sql",
+    downFile: "009_order_cancellations_down.sql",
+  },
 ];
 
 const migrator = createMigrator({ migrations, migrationsDir, lockKey: 1003 });

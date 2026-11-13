@@ -46,6 +46,31 @@ function validateOrThrow<T>(schema: z.ZodSchema<T>, payload: unknown, eventName:
   return parsed.data;
 }
 
+// Serializes all saga steps for one order. orden.creada and orden.cancelada
+// can be processed concurrently (worker concurrency > 1), so without this lock
+// a cancellation could observe no reservation, let the creation reserve after
+// it commits, and leave stock reserved for a cancelled order forever.
+async function lockOrden(client: PoolClient, ordenId: string): Promise<void> {
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))", [ordenId]);
+}
+
+// Low-stock alerts must converge in both directions: creating them when stock
+// falls below the threshold and closing them when it is replenished.
+async function resolverAlertaSiCorresponde(
+  client: PoolClient,
+  productoId: string,
+  disponible: number
+): Promise<void> {
+  if (disponible >= STOCK_UMBRAL) {
+    await client.query(
+      `UPDATE alertas_stock
+       SET resuelta = true, resuelta_en = NOW()
+       WHERE producto_id = $1 AND resuelta = false`,
+      [productoId]
+    );
+  }
+}
+
 // Inserts the event id inside an active transaction so that a rollback also
 // reverts the idempotency record, preventing events from being silently
 // skipped when the surrounding transaction failed and the job is retried.
@@ -61,14 +86,27 @@ async function isAlreadyProcessed(
   return (rowCount ?? 0) === 0;
 }
 
+// Consumers only apply effects from the service that owns the aggregate.
+// Redis is an internal bus, but a compromised producer must not be able to
+// reserve inventory or cancel orders by writing arbitrary events.
+function assertExpectedSource(event: DomainEvent, expected: string): void {
+  if (event.source !== expected) {
+    throw new Error(
+      `ValidationError: ${event.name} debe provenir de ${expected}, recibido de ${event.source}`
+    );
+  }
+}
+
 // orden.creada → intentar reservar stock
 async function onOrdenCreada(event: DomainEvent<OrdenCreadaPayload>): Promise<void> {
   validateOrThrow(OrdenCreadaSchema, event.payload, event.name);
+  assertExpectedSource(event, "svc-ordenes");
   const { orden } = event.payload;
   const client = await pool.connect();
 
   try {
     await client.query("BEGIN");
+    await lockOrden(client, orden.id);
 
     // Idempotency check runs inside the transaction so a later ROLLBACK also
     // rolls back this record, letting the job be safely retried on failure.
@@ -78,11 +116,26 @@ async function onOrdenCreada(event: DomainEvent<OrdenCreadaPayload>): Promise<vo
       return;
     }
 
+    // If cancellation won the race, never reserve stock for this order.
+    const { rows: canceladas } = await client.query(
+      "SELECT 1 FROM ordenes_canceladas WHERE orden_id = $1",
+      [orden.id]
+    );
+    if (canceladas.length > 0) {
+      await client.query("COMMIT");
+      console.warn(`[consumer:stock] Orden ${orden.id} ya cancelada — no se reserva stock`);
+      return;
+    }
+
     // SAVEPOINT before touching stock rows so we can undo reservation changes
     // on insufficient-stock but still COMMIT the idempotency record.
     await client.query("SAVEPOINT pre_reservation");
 
-    for (const linea of orden.lineas) {
+    // Deterministic lock order prevents deadlocks between concurrent orders
+    // that contain the same products in a different order.
+    const lineas = [...orden.lineas].sort((a, b) => a.productoId.localeCompare(b.productoId));
+
+    for (const linea of lineas) {
       // Upsert stock row if product not yet known
       await client.query(
         `INSERT INTO stock (producto_id, sku, disponible, reservado)
@@ -148,17 +201,20 @@ async function onOrdenCreada(event: DomainEvent<OrdenCreadaPayload>): Promise<vo
       EVENTS.STOCK_RESERVADO,
       {
         ordenId: orden.id,
-        items: orden.lineas.map((l) => ({ productoId: l.productoId, cantidad: l.cantidad })),
+        items: lineas.map((l) => ({ productoId: l.productoId, cantidad: l.cantidad })),
       },
       event.correlationId,
       client
     );
 
-    for (const linea of orden.lineas) {
+    for (const linea of lineas) {
       const { rows: s } = await client.query(
         "SELECT disponible, sku FROM stock WHERE producto_id = $1",
         [linea.productoId]
       );
+      if (s.length > 0) {
+        await resolverAlertaSiCorresponde(client, linea.productoId, s[0].disponible);
+      }
       if (s.length > 0 && s[0].disponible < STOCK_UMBRAL) {
         const tipo = tipoAlertaStock(s[0].disponible, STOCK_UMBRAL);
         if (!tipo) continue;
@@ -199,11 +255,13 @@ async function onOrdenCreada(event: DomainEvent<OrdenCreadaPayload>): Promise<vo
 // orden.cancelada → liberar reservas
 async function onOrdenCancelada(event: DomainEvent<OrdenCanceladaPayload>): Promise<void> {
   validateOrThrow(OrdenCanceladaSchema, event.payload, event.name);
+  assertExpectedSource(event, "svc-ordenes");
   const { ordenId } = event.payload;
   const client = await pool.connect();
 
   try {
     await client.query("BEGIN");
+    await lockOrden(client, ordenId);
 
     if (await isAlreadyProcessed(client, event.id, event.name)) {
       await client.query("COMMIT");
@@ -211,19 +269,33 @@ async function onOrdenCancelada(event: DomainEvent<OrdenCanceladaPayload>): Prom
       return;
     }
 
+    // Persist the cancellation so a late orden.creada cannot reserve stock.
+    await client.query(
+      "INSERT INTO ordenes_canceladas (orden_id) VALUES ($1) ON CONFLICT DO NOTHING",
+      [ordenId]
+    );
+
     const { rows: reservas } = await client.query(
-      "SELECT producto_id, cantidad FROM reservas WHERE orden_id = $1 AND estado = 'activa'",
+      `SELECT producto_id, cantidad FROM reservas
+       WHERE orden_id = $1 AND estado = 'activa'
+       ORDER BY producto_id`,
       [ordenId]
     );
 
     for (const reserva of reservas) {
-      await client.query(
+      const { rows: stockActualizado } = await client.query(
         `UPDATE stock
          SET disponible = disponible + $1,
              reservado  = reservado  - $1,
              actualizado_en = NOW()
-         WHERE producto_id = $2`,
+         WHERE producto_id = $2
+         RETURNING disponible`,
         [reserva.cantidad, reserva.producto_id]
+      );
+      await resolverAlertaSiCorresponde(
+        client,
+        reserva.producto_id,
+        stockActualizado[0]?.disponible ?? 0
       );
 
       await client.query(
@@ -271,6 +343,7 @@ async function onProductoCreado(
   event: DomainEvent<{ producto: { id: string; sku: string } }>
 ): Promise<void> {
   validateOrThrow(ProductoCreadoSchema, event.payload, event.name);
+  assertExpectedSource(event, "svc-productos");
   const { producto } = event.payload;
   const client = await pool.connect();
 

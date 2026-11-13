@@ -52,6 +52,14 @@ function validateOrThrow<T>(schema: z.ZodSchema<T>, payload: unknown, eventName:
   return parsed.data;
 }
 
+function assertExpectedSource(event: DomainEvent, expected: string): void {
+  if (event.source !== expected) {
+    throw new Error(
+      `ValidationError: ${event.name} debe provenir de ${expected}, recibido de ${event.source}`
+    );
+  }
+}
+
 async function isAlreadyProcessed(
   client: PoolClient,
   eventId: string,
@@ -93,6 +101,7 @@ function productSourceTimestamp(
 }
 
 async function onProductoCreado(event: DomainEvent): Promise<void> {
+  assertExpectedSource(event, "svc-productos");
   const { producto } = validateOrThrow(ProductoCreadoSchema, event.payload, event.name);
   await storeCatalogEvent(event, async (client) => {
     await client.query(
@@ -122,6 +131,7 @@ async function onProductoCreado(event: DomainEvent): Promise<void> {
 }
 
 async function onProductoActualizado(event: DomainEvent): Promise<void> {
+  assertExpectedSource(event, "svc-productos");
   const { productoId, cambios } = validateOrThrow(
     ProductoActualizadoSchema,
     event.payload,
@@ -158,6 +168,7 @@ async function onProductoActualizado(event: DomainEvent): Promise<void> {
 }
 
 async function onProductoEliminado(event: DomainEvent): Promise<void> {
+  assertExpectedSource(event, "svc-productos");
   const { productoId } = validateOrThrow(ProductoEliminadoSchema, event.payload, event.name);
   await storeCatalogEvent(event, async (client) => {
     const { rows } = await client.query<{ source_updated_at: Date }>(
@@ -178,6 +189,7 @@ async function onProductoEliminado(event: DomainEvent): Promise<void> {
 // stock.reservado → confirmar orden + emitir orden.confirmada
 async function onStockReservado(event: DomainEvent<StockReservadoPayload>): Promise<void> {
   validateOrThrow(StockReservadoSchema, event.payload, event.name);
+  assertExpectedSource(event, "svc-stock");
 
   const { ordenId } = event.payload;
   const client = await pool.connect();
@@ -189,20 +201,51 @@ async function onStockReservado(event: DomainEvent<StockReservadoPayload>): Prom
       return;
     }
 
-    const { rowCount } = await client.query(
-      `UPDATE ordenes SET estado = 'confirmada', actualizada_en = NOW()
-       WHERE id = $1 AND estado = 'pendiente'`,
+    // Lock the order row so a concurrent cancellation cannot interleave
+    // between reading the state and publishing the derived event.
+    const { rows } = await client.query<{ estado: string }>(
+      "SELECT estado FROM ordenes WHERE id = $1 FOR UPDATE",
       [ordenId]
     );
+    const estado = rows[0]?.estado;
 
-    if ((rowCount ?? 0) > 0) {
+    if (estado === "cancelada") {
+      // Cancellation won the race: stock reserved after the cancellation
+      // event was consumed. Re-emit the cancellation so the stock consumer
+      // releases the already-active reservation (it is idempotent by event id).
       await publishEvent(
-        EVENTS.ORDEN_CONFIRMADA,
-        { ordenId, confirmadaEn: new Date().toISOString() },
+        EVENTS.ORDEN_CANCELADA,
+        {
+          ordenId,
+          motivo: "Compensación: reserva de stock tardía tras la cancelación",
+        },
         event.correlationId,
         client
       );
-      console.log(`[consumer:ordenes] Orden ${ordenId} confirmada`);
+      console.warn(
+        `[consumer:ordenes] Reserva tardía para orden cancelada ${ordenId}; compensación emitida`
+      );
+    } else if (estado === "pendiente") {
+      const { rowCount } = await client.query(
+        `UPDATE ordenes SET estado = 'confirmada', actualizada_en = NOW()
+         WHERE id = $1 AND estado = 'pendiente'`,
+        [ordenId]
+      );
+      if ((rowCount ?? 0) > 0) {
+        await publishEvent(
+          EVENTS.ORDEN_CONFIRMADA,
+          { ordenId, confirmadaEn: new Date().toISOString() },
+          event.correlationId,
+          client
+        );
+        console.log(`[consumer:ordenes] Orden ${ordenId} confirmada`);
+      }
+    } else if (estado === undefined) {
+      console.warn(`[consumer:ordenes] Orden ${ordenId} no existe; reserva sin compensar`);
+    } else {
+      console.warn(
+        `[consumer:ordenes] stock.reservado duplicado para orden ${ordenId} en estado ${estado}`
+      );
     }
     await client.query("COMMIT");
   } catch (err) {
@@ -216,6 +259,7 @@ async function onStockReservado(event: DomainEvent<StockReservadoPayload>): Prom
 // stock.insuficiente → cancelar orden
 async function onStockInsuficiente(event: DomainEvent<StockInsuficientePayload>): Promise<void> {
   validateOrThrow(StockInsuficienteSchema, event.payload, event.name);
+  assertExpectedSource(event, "svc-stock");
 
   const { ordenId, sku } = event.payload;
   const client = await pool.connect();

@@ -21,7 +21,15 @@ async function registrarAlertaSiCorresponde(
   disponible: number,
   client?: PoolClient
 ): Promise<void> {
-  if (disponible >= STOCK_UMBRAL) return;
+  if (disponible >= STOCK_UMBRAL) {
+    await (client ?? pool).query(
+      `UPDATE alertas_stock
+       SET resuelta = true, resuelta_en = NOW()
+       WHERE producto_id = $1 AND resuelta = false`,
+      [productoId]
+    );
+    return;
+  }
   const tipo = tipoAlertaStock(disponible, STOCK_UMBRAL);
   if (!tipo) return;
   await (client ?? pool).query(
