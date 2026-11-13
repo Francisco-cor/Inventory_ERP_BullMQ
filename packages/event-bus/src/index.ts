@@ -6,4 +6,10 @@ export {
   getEventBusDestinations,
 } from "./bus.js";
 export { validateEventPayload, eventSchemas } from "./schemas.js";
+export {
+  OUTBOX_MAX_RETRY_DELAY_MS,
+  isCurrentSchemaVersion,
+  nextRetryDelayMs,
+  unsupportedSchemaVersionMessage,
+} from "./outbox.js";
 export type { EventBusConfig, EventHandler, EventBus, FailedJob, RedisConfig } from "./bus.js";
