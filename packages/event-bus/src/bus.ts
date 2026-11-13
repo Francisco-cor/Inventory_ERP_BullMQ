@@ -127,10 +127,12 @@ function getAllServices(): ServiceName[] {
   return [...ALL_SERVICES_DEFAULT];
 }
 
-export function getEventBusDestinations(sourceService?: ServiceName): ServiceName[] {
-  const destinations = getAllServices();
-  if (sourceService && !destinations.includes(sourceService)) destinations.push(sourceService);
-  return destinations;
+export function getEventBusDestinations(_sourceService?: ServiceName): ServiceName[] {
+  // Do not add the source service automatically: publishing to a queue without
+  // a worker (svc-productos today) creates jobs that are never consumed.
+  // Services that consume their own events (svc-obs) are part of the default
+  // destination list; keep EVENT_BUS_SERVICES aligned with real workers.
+  return getAllServices();
 }
 
 function queueName(service: ServiceName): string {
