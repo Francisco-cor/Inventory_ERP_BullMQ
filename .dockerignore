@@ -4,6 +4,10 @@ dist
 **/dist
 *.tsbuildinfo
 **/*.tsbuildinfo
+**/coverage
+**/*.spec.ts
+**/*.spec.tsx
+services/*/test
 .git
 .github
 tests
