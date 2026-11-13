@@ -206,7 +206,9 @@ export function registerHttpMetrics(
   app.addHook("onResponse", async (req, reply) => {
     const start = (req as MetricsRequest).__metricsStart;
     const durationSec = start ? Number(process.hrtime.bigint() - start) / 1e9 : 0;
-    const route = (req.routeOptions?.url ?? req.url.split("?")[0]) || "unknown";
+    // Never label with the raw URL: unmatched paths are attacker-controlled and
+    // would create one Prometheus series per request (cardinality DoS).
+    const route = req.routeOptions?.url ?? "unmatched";
     const labels = {
       method: req.method,
       route,
@@ -254,6 +256,7 @@ export function startMetricsUpdater(
       failed: number;
       unsupportedVersion: number;
       dlq: number;
+      byEvent?: Record<string, { published: number; consumed: number; failed: number }>;
     };
   },
   intervalMs = 5000
@@ -299,29 +302,59 @@ export function startMetricsUpdater(
           failed: 0,
           unsupportedVersion: 0,
           dlq: 0,
+          byEvent: {},
         };
-        incrementCounter(
-          metrics.eventsPublished,
-          { event_name: "unknown", service },
-          current.published - previous.published
-        );
-        incrementCounter(
-          metrics.eventsConsumed,
-          { event_name: "unknown", service },
-          current.consumed - previous.consumed
-        );
-        incrementCounter(
-          metrics.eventsFailed,
-          { event_name: "unknown", service, error_type: "bus" },
-          current.failed - previous.failed
-        );
+        const currentByEvent = current.byEvent ?? {};
+        const previousByEvent = previous.byEvent ?? {};
+        const eventNames = new Set([
+          ...Object.keys(currentByEvent),
+          ...Object.keys(previousByEvent),
+        ]);
+        if (eventNames.size === 0) {
+          // Older event-bus versions do not expose per-event counters: keep the
+          // aggregate signal visible instead of dropping it.
+          incrementCounter(
+            metrics.eventsPublished,
+            { event_name: "unknown", service },
+            current.published - previous.published
+          );
+          incrementCounter(
+            metrics.eventsConsumed,
+            { event_name: "unknown", service },
+            current.consumed - previous.consumed
+          );
+          incrementCounter(
+            metrics.eventsFailed,
+            { event_name: "unknown", service, error_type: "bus" },
+            current.failed - previous.failed
+          );
+        }
+        for (const eventName of eventNames) {
+          const next = currentByEvent[eventName] ?? { published: 0, consumed: 0, failed: 0 };
+          const prev = previousByEvent[eventName] ?? { published: 0, consumed: 0, failed: 0 };
+          incrementCounter(
+            metrics.eventsPublished,
+            { event_name: eventName, service },
+            next.published - prev.published
+          );
+          incrementCounter(
+            metrics.eventsConsumed,
+            { event_name: eventName, service },
+            next.consumed - prev.consumed
+          );
+          incrementCounter(
+            metrics.eventsFailed,
+            { event_name: eventName, service, error_type: "bus" },
+            next.failed - prev.failed
+          );
+        }
         incrementCounter(
           metrics.eventsUnsupportedVersion,
           { service },
           current.unsupportedVersion - previous.unsupportedVersion
         );
         incrementCounter(metrics.eventsDlq, { service }, current.dlq - previous.dlq);
-        eventBusMetricSnapshots.set(service, current);
+        eventBusMetricSnapshots.set(service, { ...current, byEvent: currentByEvent });
       }
     } catch {
       // ignore updater errors
@@ -331,7 +364,14 @@ export function startMetricsUpdater(
 
 const eventBusMetricSnapshots = new Map<
   string,
-  { published: number; consumed: number; failed: number; unsupportedVersion: number; dlq: number }
+  {
+    published: number;
+    consumed: number;
+    failed: number;
+    unsupportedVersion: number;
+    dlq: number;
+    byEvent: Record<string, { published: number; consumed: number; failed: number }>;
+  }
 >();
 
 function incrementCounter(

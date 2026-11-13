@@ -20,16 +20,46 @@ export type EventHandler<T = unknown> = (event: DomainEvent<T>) => Promise<void>
 export const CURRENT_SCHEMA_VERSION = "1.0";
 
 // ─── Metrics (in-memory, exposed via getMetrics) ─────────────────────────────
-const metrics = {
+interface EventCounters {
+  published: number;
+  consumed: number;
+  failed: number;
+}
+
+const metrics: EventCounters & {
+  unsupportedVersion: number;
+  dlq: number;
+  byEvent: Record<string, EventCounters>;
+} = {
   published: 0,
   failed: 0,
   consumed: 0,
   unsupportedVersion: 0,
   dlq: 0,
+  byEvent: {},
 };
 
+function countersFor(eventName: string): EventCounters {
+  const existing = metrics.byEvent[eventName];
+  if (existing) return existing;
+  const created = { published: 0, consumed: 0, failed: 0 };
+  metrics.byEvent[eventName] = created;
+  return created;
+}
+
 export function getBusMetrics() {
-  return { ...metrics };
+  const byEvent: Record<string, EventCounters> = {};
+  for (const [name, counters] of Object.entries(metrics.byEvent)) {
+    byEvent[name] = { ...counters };
+  }
+  return {
+    published: metrics.published,
+    failed: metrics.failed,
+    consumed: metrics.consumed,
+    unsupportedVersion: metrics.unsupportedVersion,
+    dlq: metrics.dlq,
+    byEvent,
+  };
 }
 
 const TRANSIENT_KEYWORDS = [
@@ -76,13 +106,11 @@ export interface DlqStats {
   byErrorType: DlqErrorStat[];
 }
 
-// Default service registry — overridden by EVENT_BUS_SERVICES env (comma-separated).
-const ALL_SERVICES_DEFAULT: ServiceName[] = [
-  "svc-ordenes",
-  "svc-stock",
-  "svc-productos",
-  "svc-obs",
-];
+// Default destinations are the services that actually run a consumer worker.
+// svc-productos only publishes today: routing events to its queue would leave
+// jobs waiting forever and grow Redis without bound. Add a service here only
+// after it subscribes to events and calls startWorker().
+const ALL_SERVICES_DEFAULT: ServiceName[] = ["svc-ordenes", "svc-stock", "svc-obs"];
 
 function getAllServices(): ServiceName[] {
   const env = process.env.EVENT_BUS_SERVICES;
@@ -115,9 +143,13 @@ export function registerService(service: ServiceName): void {
   }
 }
 
+// Retries must outlive a transient consumer outage (DB failover, deploy).
+// 10 attempts with exponential backoff spans roughly 8.5 minutes before a job
+// is declared failed; the outbox keeps its own lease/retry state and the
+// failed job remains visible for replay in /admin/dlq.
 const JOB_OPTIONS = {
-  attempts: 3,
-  backoff: { type: "exponential" as const, delay: 500 },
+  attempts: 10,
+  backoff: { type: "exponential" as const, delay: 1_000 },
   removeOnComplete: { count: 1000 },
   removeOnFail: false, // keep failed jobs visible in /admin/dlq
 } as const;
@@ -178,17 +210,21 @@ export function createEventBus(config: EventBusConfig) {
           );
           throw new UnrecoverableError(err instanceof Error ? err.message : String(err));
         }
-        metrics.consumed += 1;
         const eventHandlers = handlers.get(event.name) ?? [];
         for (const h of eventHandlers) {
           await h(event);
         }
+        // Count only successful deliveries: a handler failure is retried and
+        // must not inflate events_consumed_total.
+        metrics.consumed += 1;
+        countersFor(event.name).consumed += 1;
       },
       { connection, concurrency }
     );
 
     worker.on("failed", (job, err) => {
       metrics.failed += 1;
+      if (job?.name) countersFor(job.name).failed += 1;
       if (err instanceof UnrecoverableError) metrics.dlq += 1;
       logger.error(
         { jobId: job?.id, eventName: job?.name, attempts: job?.attemptsMade, error: err.message },
@@ -230,6 +266,7 @@ export function createEventBus(config: EventBusConfig) {
     );
 
     metrics.published += 1;
+    countersFor(name).published += 1;
     logger.info(
       { eventId: event.id, eventName: name, correlationId: event.correlationId },
       "event published"
@@ -260,6 +297,7 @@ export function createEventBus(config: EventBusConfig) {
     }
     await enqueueToDestination(event, destination);
     metrics.published += 1;
+    countersFor(event.name).published += 1;
   }
 
   // Publish a pre-constructed DomainEvent to every configured destination.
@@ -276,6 +314,7 @@ export function createEventBus(config: EventBusConfig) {
       )
     );
     metrics.published += 1;
+    countersFor(event.name).published += 1;
   }
 
   async function getFailedJobs(start = 0, end = 99): Promise<FailedJob[]> {
