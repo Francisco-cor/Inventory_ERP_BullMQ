@@ -1,5 +1,5 @@
-#!/usr/bin/env sh
-set -e
+#!/usr/bin/env bash
+set -euo pipefail
 
 # Wrapper para levantar el stack en modo desarrollo.
 # Uso: ./scripts/dev.sh  o  ./scripts/dev.sh --watch

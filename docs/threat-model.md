@@ -23,11 +23,11 @@ Trust boundary principal: **Nginx** (edge) → **Fastify** (app) → **PG/Redis*
 
 ### S — Spoofing (suplantación)
 
-| Amenaza                                  | Mitigación Fase 2                                                                           | Pendiente                            |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------ |
-| Llamar `POST /ordenes` suplantando admin | `requireApiKey` fail-closed en prod (`@erp/auth`), `JWT` con `role`                         | Rotación de keys via Vault (Fase 11) |
-| Suplantar evento `stock.reservado`       | Redis en `erp-internal` aislado, no expuesto; validación Zod rechaza payload spoof          | mTLS entre servicios (Fase 11)       |
-| Suplantar `X-Correlation-Id`             | Nginx genera `$request_id` si falta; `correlationId` se propaga pero no se confía para auth | —                                    |
+| Amenaza                                  | Mitigación Fase 2                                                                                 | Pendiente                            |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| Llamar `POST /ordenes` suplantando admin | `requireApiKey` fail-closed en prod (`@erp/auth`), `JWT` con `role`                               | Rotación de keys via Vault (Fase 11) |
+| Suplantar evento `stock.reservado`       | Redis en `erp-internal`; host publica solo `127.0.0.1:6379`; validación Zod rechaza payload spoof | mTLS entre servicios (Fase 11)       |
+| Suplantar `X-Correlation-Id`             | Nginx genera `$request_id` si falta; `correlationId` se propaga pero no se confía para auth       | —                                    |
 
 ### T — Tampering (manipulación)
 
@@ -57,7 +57,7 @@ Trust boundary principal: **Nginx** (edge) → **Fastify** (app) → **PG/Redis*
 
 | Amenaza                   | Mitigación                                                                                                                |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Flood `POST /ordenes`     | Nginx `limit_req zone=api 10r/s burst 20`, Fastify `rateLimit 200/min`                                                    |
+| Flood `POST /ordenes`     | Nginx `limit_req zone=api 50r/s burst 100`, Fastify `rateLimit 200/min`                                                   |
 | Flood `/admin/dlq`        | Nginx `zone=admin 5r/s burst 10`                                                                                          |
 | SSE connections infinitas | `svc-obs` `SSE_MAX_CLIENTS` por réplica, `broadcast` con `try/catch`, `proxy_read_timeout 86400s`, Redis adapter opcional |
 
@@ -80,7 +80,8 @@ Trust boundary principal: **Nginx** (edge) → **Fastify** (app) → **PG/Redis*
 
 ## 4. Riesgos residuales (para Fase 3+)
 
-- **Secretos en `docker-compose.yml` plaintext** → Vault/ExternalSecrets (Fase 11)
+- **Credenciales demo en `docker-compose.yml`** → overlay `docker-compose.external-secrets.yml` / Vault (Fase 11). Postgres y Redis solo se publican en `127.0.0.1` en el stack base; no quedan expuestos en `0.0.0.0`.
+- **Grafana ya no tiene `admin/admin`**: el stack de observabilidad exige `GRAFANA_ADMIN_PASSWORD` o el secreto externo.
 - **Sin `Content-Security-Policy` estricta** (deshabilitada para Swagger) → activar al tener frontend CSP nonce (Fase 8)
 - **Sin `audit_log` humano** (quién hizo qué) → `audit_log` con `actor` de `x-user-id` (Fase 10)
 - **Eventos sin firma** → `HMAC` por evento si Redis se comparte (Fase 3)

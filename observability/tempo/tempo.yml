@@ -14,15 +14,15 @@ ingester:
 
 compactor:
   compaction:
-    block_retention: 1h
+    block_retention: 24h
 
 storage:
   trace:
     backend: local
     wal:
-      path: /tmp/wal
+      path: /tmp/tempo/wal
     local:
-      path: /tmp/blocks
+      path: /tmp/tempo/blocks
 
 metrics_generator:
   registry:

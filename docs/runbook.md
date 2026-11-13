@@ -136,16 +136,16 @@ Los jobs que agotan sus reintentos (3 intentos con backoff exponencial) quedan e
 
 ```bash
 # svc-ordenes (reemplazar el puerto/ruta según tu nginx o acceso directo)
-curl -H "X-Api-Key: $ADMIN_API_KEY" http://localhost/api/v1/ordenes/admin/dlq
+curl -H "X-Api-Key: $ADMIN_API_KEY" http://localhost/admin/ordenes/dlq
 
 # Con límite
-curl -H "X-Api-Key: $ADMIN_API_KEY" "http://localhost/api/v1/ordenes/admin/dlq?limit=20"
+curl -H "X-Api-Key: $ADMIN_API_KEY" "http://localhost/admin/ordenes/dlq?limit=20"
 ```
 
 ### Ver estadísticas agrupadas por tipo de error
 
 ```bash
-curl -H "X-Api-Key: $ADMIN_API_KEY" http://localhost/api/v1/ordenes/admin/dlq/stats
+curl -H "X-Api-Key: $ADMIN_API_KEY" http://localhost/admin/ordenes/dlq/stats
 ```
 
 Respuesta de ejemplo:
@@ -173,7 +173,7 @@ Respuesta de ejemplo:
 JOB_ID="<id del job>"
 curl -X POST \
   -H "X-Api-Key: $ADMIN_API_KEY" \
-  http://localhost/api/v1/ordenes/admin/dlq/$JOB_ID/retry
+  http://localhost/admin/ordenes/dlq/$JOB_ID/retry
 ```
 
 ### Reintentar todos los jobs transient de un servicio
@@ -184,7 +184,7 @@ ADMIN_API_KEY="tu-clave"
 
 # 1. Obtener IDs de jobs transient
 JOBS=$(curl -s -H "X-Api-Key: $ADMIN_API_KEY" \
-  "http://localhost/api/v1/${SERVICE}/admin/dlq?limit=500" | \
+  "http://localhost/admin/${SERVICE}/dlq?limit=500" | \
   jq -r '.data[] | select(.failedReason | test("connect|timeout|ECONN"; "i")) | .id')
 
 # 2. Reintentar cada uno
@@ -192,7 +192,7 @@ for JOB_ID in $JOBS; do
   echo "Retrying $JOB_ID..."
   curl -s -X POST \
     -H "X-Api-Key: $ADMIN_API_KEY" \
-    "http://localhost/api/v1/${SERVICE}/admin/dlq/$JOB_ID/retry"
+    "http://localhost/admin/${SERVICE}/dlq/$JOB_ID/retry"
 done
 ```
 
@@ -229,6 +229,28 @@ reencolen y confirmen todos.
 
 Cada servicio tiene una función `rollbackLastMigration` en `src/db/migrate.ts` y archivos `*_down.sql` en `migrations/`.
 
+### CLI de migraciones (recomendado)
+
+Cada servicio expone un CLI real que usa `DATABASE_URL`, aplica el SQL y el registro en
+`schema_migrations` en **una sola transacción**, y toma un advisory lock con timeout de 15s:
+
+```bash
+# Aplicar pendientes en los 4 servicios (URLs locales por defecto)
+make migrate
+# o
+bash scripts/migrate.sh up
+
+# Validar checksums de lo ya aplicado
+bash scripts/migrate.sh validate
+
+# Un solo servicio
+DATABASE_URL=postgres://productos_user:productos_pass@127.0.0.1:5433/productos_db \
+  npm run migrate --workspace=@erp/svc-productos -- up
+```
+
+Si otro proceso está migrando, el comando falla con un error explícito tras ~15s en lugar de
+quedarse colgado. Los checksums se calculan sobre el fichero SQL original.
+
 ### Rollback manual vía psql (método más directo)
 
 1. Identificar la última migración aplicada:
@@ -240,7 +262,7 @@ SELECT version, aplicada_en FROM schema_migrations ORDER BY aplicada_en DESC LIM
 2. Ejecutar el SQL de rollback correspondiente, por ejemplo para svc-stock migración 003:
 
 ```bash
-docker compose exec -T db-stock psql -U stock_user -d stock_db \
+docker compose exec -T postgres-stock psql -U stock_user -d stock_db \
   < services/svc-stock/migrations/003_alertas_unique_down.sql
 ```
 
@@ -285,7 +307,7 @@ El SLA checker corre en `svc-obs` como BullMQ repeatable job.
 ### Ver órdenes con SLA warning activo
 
 ```bash
-docker compose exec -T db-obs psql -U obs_user -d obs_db \
+docker compose exec -T postgres-obs psql -U obs_user -d obs_db \
   -c "SELECT orden_id, creada_en, estado_sla FROM ordenes_sla WHERE estado_sla = 'sla_warning' ORDER BY creada_en;"
 ```
 
@@ -305,14 +327,14 @@ Todos los servicios exponen `GET /health` que verifica DB (SELECT 1) y Redis (PI
 
 ```bash
 curl http://localhost/health                    # nginx → svc-obs (por defecto)
-curl http://localhost/api/v1/productos/health   # según routing nginx
+curl http://localhost/health/productos           # nginx → svc-productos /health
 ```
 
 ### Verificar todos los servicios de una vez
 
 ```bash
 for SVC in productos ordenes stock obs; do
-  STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost/api/v1/${SVC}/health 2>/dev/null || echo "ERR")
+  STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost/health/${SVC} 2>/dev/null || echo "ERR")
   echo "svc-${SVC}: $STATUS"
 done
 ```
@@ -391,7 +413,9 @@ El retention usa `DELETE ... WHERE <ts> < NOW() - INTERVAL '1 day' * $1` sin bat
 make backup
 ```
 
-El script hace `pg_dump -Fc` por cada servicio (`productos`, `ordenes`, `stock`, `obs`) con fallback `docker compose exec`. Para PITR completo, habilita WAL archiving:
+El script hace `pg_dump -Fc` por cada servicio (`productos`, `ordenes`, `stock`, `obs`) con
+fallback `docker compose exec` y **verifica cada dump con `pg_restore --list`**; si un dump está
+vacío o corrupto, termina con error. Para PITR completo, habilita WAL archiving:
 
 ```conf
 # postgresql.conf (Fase 11 con CNPG/Helm, documentado aquí)
@@ -410,6 +434,9 @@ pg_restore --list ./backups/.../productos.dump | head -20
 ### Restore
 
 ```bash
+# Requiere TODOS los dumps y los servicios de aplicación PARADOS.
+# Si falta cualquier *.dump, el script aborta antes de tocar ninguna DB.
+docker compose stop nginx dashboard svc-productos svc-ordenes svc-stock svc-obs
 ./scripts/restore.sh ./backups/20250902_120000
 # borra y restaura con pg_restore --clean --if-exists (CUIDADO: destructivo)
 ```
@@ -443,7 +470,10 @@ DATABASE_URL=postgres://productos_user:productos_pass@localhost:5433/productos_d
 
 Fuente: `services/svc-productos/src/seed/fixtures.ts` (`generateProductos`, `generateOrdenes`) y `src/seed/large.ts`.
 
-Para k6 (Fase 7): `tests/load/order-flow.js` usa `SKU-LARGE-*` y valida confirmación vía SSE.
+Para k6: `tests/load/order-flow.js` usa por defecto el producto seed
+`11111111-1111-4111-8111-111111111001` / `SKU-SEED-001`; `seed:large` no crea proyección de
+catálogo en svc-ordenes, así que el job de load inserta además la proyección y deja stock con
+holgura antes de ejecutar k6.
 
 ---
 
@@ -471,7 +501,7 @@ docker compose up -d --scale svc-obs=2
 # Abre 2 streams SSE (simulan 100 clientes)
 curl -N http://localhost/api/v1/obs/events/stream &  # cliente A (réplica 1)
 curl -N http://localhost/api/v1/obs/events/stream &  # cliente B (réplica 2)
-# Crear orden que genera 3 eventos (order.created → stock.reserved → order.confirmed)
+# Crear orden que genera 3 eventos (orden.creada → stock.reservado → orden.confirmada)
 curl -X POST http://localhost/api/v1/ordenes -H "Content-Type: application/json" \
   -d '{"lineas":[{"productoId":"11111111-1111-4111-8111-111111111001","sku":"SKU-SEED-001","cantidad":1,"precioUnitario":89.99}]}'
 # Ambos streams deben ver los 3 eventos con mismo correlationId (fan-out Redis)
@@ -483,8 +513,8 @@ Para k6 con 100 VUs:
 
 ```bash
 docker compose up --scale svc-obs=2 -d
-k6 run tests/load/sse-fanout.js  # 100 VUs, cada VU abre SSE y espera order.confirmed
-# Criterio: 0 eventos perdidos, p95 <1s
+k6 run tests/load/order-flow.js  # 50 VUs; usar dos clientes SSE en paralelo para verificar fan-out
+# Criterio: 0 eventos perdidos, p95 <2s (order-flow)
 ```
 
 ### Recursos y hardening
@@ -558,7 +588,7 @@ curl -s http://localhost:3001/health/live | jq .
 for SVC in productos ordenes stock obs; do curl -s http://localhost/health/$SVC | jq .status; done
 ```
 
-Ver `services/svc-obs/src/routes/health-aggregate.ts` y `nginx/nginx.conf:176`.
+Ver `services/svc-obs/src/routes/health-aggregate.ts` y `nginx/nginx.conf` (bloque `/health`).
 
 ---
 
@@ -596,23 +626,24 @@ Ver `docs/adr/008-resiliencia-escalabilidad.md` y `.env.example:66` (`SSE_ADAPTE
 
 ```bash
 # Levantar observabilidad (requiere stack base ya levantado)
+export GRAFANA_ADMIN_PASSWORD="$(openssl rand -base64 24)"
 make obs-up
 # o
 docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
 
 # Verificar
-curl -s http://localhost:9090/-/healthy  # Prometheus
-curl -s http://localhost:3005/api/health | jq .  # Grafana
-curl -s http://localhost:3100/ready      # Loki
-curl -s http://localhost:3200/status     # Tempo
-curl -s http://localhost:4318/v1/traces -X POST -d '{}' -H "Content-Type: application/json" | head  # OTEL
+curl -s http://127.0.0.1:9090/-/healthy  # Prometheus
+curl -s http://127.0.0.1:3005/api/health | jq .  # Grafana
+curl -s http://127.0.0.1:3100/ready      # Loki
+curl -s http://127.0.0.1:3200/status     # Tempo
+curl -s http://127.0.0.1:4318/v1/traces -X POST -d '{}' -H "Content-Type: application/json" | head  # OTEL
 
 # Logs de servicios (JSON con correlationId)
 docker compose logs -f svc-obs | jq .
-docker compose -f docker-compose.observability.yml logs -f prometheus grafana
+docker compose -f docker-compose.yml -f docker-compose.observability.yml logs -f prometheus grafana alertmanager
 ```
 
-Servicios: `prometheus:9090`, `grafana:3005` (base demo: admin/admin; producción: secreto externo), `loki:3100`, `tempo:3200`, `otel-collector:4317/4318`.
+Servicios (host loopback): `prometheus:9090`, `grafana:3005`, `alertmanager:9093`, `loki:3100`, `tempo:3200`, `otel-collector:4317/4318`. Grafana exige `GRAFANA_ADMIN_PASSWORD` (no hay `admin/admin`).
 
 ### Métricas Prometheus
 
@@ -621,7 +652,7 @@ Cada servicio expone `GET /metrics` (sin auth, para scraper). Prometheus scrapea
 ```bash
 curl -s http://localhost:3001/metrics | grep http_requests_total
 curl -s http://localhost:3004/metrics | grep sse_clients
-curl -s http://localhost:9090/api/v1/targets | jq '.data.activeTargets[] | {job: .labels.job, health: .health}'
+curl -s http://127.0.0.1:9090/api/v1/targets | jq '.data.activeTargets[] | {job: .labels.job, health: .health}'
 
 # Queries útiles (Prometheus)
 # p95 confirmación
@@ -643,7 +674,7 @@ docker compose logs svc-obs | grep correlationId
 curl -s http://localhost:3001/metrics | head
 
 # Loki (si se envían logs vía Promtail o OTEL)
-curl -G -s "http://localhost:3100/loki/api/v1/query_range" --data-urlencode 'query={service="svc-obs"}' | jq .
+curl -G -s "http://127.0.0.1:3100/loki/api/v1/query_range" --data-urlencode 'query={service="svc-obs"}' | jq .
 # Grafana Explore → Loki → {service="svc-obs"} |= "error" | json
 ```
 
@@ -659,8 +690,8 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318/v1/traces OTEL_ENABLED=tr
 # 1. Crear orden y capturar correlationId
 curl -i -X POST http://localhost/api/v1/ordenes -H "Content-Type: application/json" -d '{"lineas":[...]}' | grep -i correlation
 # 2. Grafana Explore → Tempo → buscar traceId = correlationId (propagado como baggage)
-# 3. Ver spans: POST /api/v1/ordenes → order.created → stock.reservado → order.confirmed
-open http://localhost:3005/explore
+# 3. Ver spans: POST /api/v1/ordenes → orden.creada → stock.reservado → orden.confirmada
+open http://127.0.0.1:3005/explore
 ```
 
 ### Grafana dashboards
@@ -669,26 +700,32 @@ open http://localhost:3005/explore
 - **Event Bus** (`event-bus.json`, uid `event-bus`): Published/Consumed/Failed rate, by event_name, DLQ, lag <1s, queue depth, Tempo traces.
 
 ```bash
-open http://localhost:3005  # base demo: admin/admin; producción: password del secreto externo
+open http://127.0.0.1:3005  # usuario admin + GRAFANA_ADMIN_PASSWORD
 # Dashboards → ERP — Overview
 # Verificar: p95 <2s y lag <1s en carga 50 VUs (k6)
 ```
 
 ### Alertas
 
-`observability/prometheus/rules.yml` (6 reglas):
+`observability/prometheus/rules.yml` (8 reglas):
 
 - `HighDLQGrowth` (`increase(events_failed_total[5m])>5`)
-- `SLABreach` (`increase(sla_warnings_total[5m])>3`)
+- `SLABreach` (`increase(sla_warnings_total[5m])>3`; requiere instrumentar el contador, ver `docs/slo.md`)
 - `OutboxLag` (`outbox_pending>100 or outbox_lag_seconds>30`)
 - `HighHttpErrorRate` (>5% 5xx)
 - `HighLatencyP95` (>500ms)
 - `SSECientsDrop` (<1)
+- `ServiceDown` (`up{job=~"svc-.*"} == 0`)
+- `ServiceTargetAbsent` (`absent(up{job="svc-..."})`)
+
+Alertmanager escucha en `127.0.0.1:9093` con receiver local (sin integraciones externas):
+las alertas se consultan en su UI/API.
 
 ```bash
-open http://localhost:9090/alerts
-curl -s http://localhost:9090/api/v1/rules | jq .
-# En prod, Alertmanager → svc-notificaciones (stub Fase 10)
+open http://127.0.0.1:9090/alerts
+open http://127.0.0.1:9093
+curl -s http://127.0.0.1:9090/api/v1/rules | jq .
+curl -s http://127.0.0.1:9093/api/v2/alerts | jq .
 ```
 
 Ver `docs/slo.md` y `docs/adr/009-observabilidad.md` y `.env.example` (`OTEL_*`).

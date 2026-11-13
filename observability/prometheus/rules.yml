@@ -60,5 +60,23 @@ groups:
           summary: "Sin clientes SSE en {{ $labels.service }}"
           description: "Dashboard no conectado. Verificar nginx proxy_buffering off y SSE adapter."
 
+      - alert: ServiceDown
+        expr: up{job=~"svc-(productos|ordenes|stock|obs)"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} no responde a Prometheus"
+          description: "El target está caído o /metrics no responde. Revisar docker compose ps y logs del servicio."
+
+      - alert: ServiceTargetAbsent
+        expr: absent(up{job="svc-productos"}) or absent(up{job="svc-ordenes"}) or absent(up{job="svc-stock"}) or absent(up{job="svc-obs"})
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Target ausente: {{ $labels.job }}"
+          description: "Prometheus no tiene ningún target para el job. Revisar prometheus.yml y la red erp-internal."
+
       # Webhook stub: en prod, Alertmanager envía a svc-notificaciones (no implementado en Fase 6, solo alerta en Prometheus UI)
       # alertmanager.yml: route -> receiver webhook -> POST http://svc-notificaciones:3006/api/v1/alerts

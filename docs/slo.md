@@ -1,84 +1,102 @@
 # SLOs — Inventory ERP BullMQ
 
-**Versión:** 1.0.0
-**Fecha:** 2026-09-02
-**Fase:** 6 — Observabilidad
+**Versión:** 1.1.0
+**Fecha:** 2026-11-13
+**Alcance:** métricas realmente emitidas por `packages/metrics`, dashboards y k6.
 
 ---
 
-## 1. Definición de SLOs
+## 1. SLOs y fuentes reales
 
-| SLO                       | Indicador (SLI)                                                                          | Objetivo                                         | Ventana | Fuente                                                                                         |
-| ------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------ | ------- | ---------------------------------------------------------------------------------------------- |
-| **Confirmación de orden** | `histogram_quantile(0.95, order_confirmation_latency_seconds)`                           | 99.9% <5s, 95% <2s                               | 5m      | `svc-obs` `order_confirmation_latency_seconds` (desde `event_log` `creada_en` → `resuelta_en`) |
-| **Entrega SSE**           | `time(sse event received) - time(event published)`                                       | 99% <1s, 95% <500ms                              | 5m      | `sse_clients` + `events_published_total` vs `events_consumed_total` (obs)                      |
-| **Lag del bus**           | `outbox_lag_seconds` y `outbox_pending`                                                  | p95 lag <1s, pending <10                         | 5m      | `outbox_pending{service}`, `outbox_lag_seconds`                                                |
-| **Latencia HTTP**         | `histogram_quantile(0.95, http_request_duration_seconds)`                                | p95 <500ms, p99 <1s                              | 5m      | `http_request_duration_seconds_bucket`                                                         |
-| **Disponibilidad**        | `sum(rate(http_requests_total{status!~"5.."}[5m])) / sum(rate(http_requests_total[5m]))` | 99.9% (43m/mes downtime)                         | 30d     | Prometheus                                                                                     |
-| **DLQ**                   | `increase(events_failed_total[5m])`                                                      | <1% de publicados, 0 permanentes sin acción >24h | 5m      | `events_failed_total` + `/admin/dlq`                                                           |
+| SLO                           | SLI / medida                                                                                     | Objetivo                     | Ventana | Fuente real                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------- | ------- | ---------------------------------------------------------------------------- |
+| **Latencia HTTP**             | `histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le, service))` | p95 <500ms, p99 <1s          | 5m      | Prometheus (`http_request_duration_seconds_bucket{service}`)                 |
+| **Disponibilidad HTTP**       | `sum(rate(http_requests_total{status!~"5.."}[5m])) / sum(rate(http_requests_total[5m]))`         | 99.9%                        | 30d     | Prometheus (`http_requests_total{status,service}`)                           |
+| **Lag/pending del outbox**    | `outbox_lag_seconds`, `outbox_pending`                                                           | p95 lag <1s, pending <10     | 5m      | Prometheus, gauges por `service` (actualizados cada 5s)                      |
+| **DLQ de eventos**            | `increase(events_failed_total[5m])`                                                              | <1% de publicados            | 5m      | Prometheus (`events_failed_total{event_name,service,error_type}`)            |
+| **Confirmación de orden**     | Trend k6 `order_confirmation_latency_seconds` (POST → `orden.confirmada`)                        | p95 <2s                      | por run | `tests/load/order-flow.js` (métrica de cliente k6, no Prometheus)            |
+| **Entrega SSE**               | Trend k6 `sse_delivery_seconds` (evento visto en `event_log` tras confirmar)                     | p95 <1s                      | por run | `tests/load/order-flow.js`; en Prometheus solo existe el gauge `sse_clients` |
+| **SLA de órdenes pendientes** | `GET /api/v1/obs/sla/alerts` y tabla `ordenes_sla` (`estado_sla`, `creada_en`)                   | 0 warnings en estado estable | 5m      | API/DB de svc-obs                                                            |
+
+> Importante: `packages/metrics` **declara** los histogramas/counters
+> `order_confirmation_latency_seconds` y `sla_warnings_total`, pero el código actual de los
+> servicios no los incrementa. Por eso la confirmación se mide con k6 y el SLA se consulta en
+> la API/tabla. La alerta `SLABreach` de `rules.yml` solo disparará cuando otra rama instrumente
+> `sla_warnings_total`.
 
 ### Detalle por flujo
 
-- **Flujo feliz:** `POST /api/v1/ordenes` → `order.created` (outbox <500ms) → `stock.reservado` → `order.confirmed` → `SSE` → `event_log`. Latencia total p95 <2s (medido en `tests/load/order-flow.js` con `k6` 50 VUs).
-- **Flujo con error:** `stock.insufficient` → `order.cancelled` debe ser <2s igualmente (compensación).
-- **SLA warning:** `sla_warnings_total` debe ser 0 en estado estable; >3/5m dispara `SLABreach` alert.
+- **Flujo feliz:** `POST /api/v1/ordenes` → outbox → `orden.creada` → `stock.reservado` →
+  `orden.confirmada`. k6 mide la latencia total (p95 <2s con 50 VUs).
+- **Flujo con error:** `stock.insuficiente` → `orden.cancelada`; el script k6 lo acepta como
+  resultado válido (no suma `failed_orders`).
+- **SLA warning:** job repeatable de svc-obs (`SLA_CHECK_INTERVAL_MS`, `SLA_THRESHOLD_SECONDS`);
+  visible en `ordenes_sla` y `/api/v1/obs/sla/alerts`.
 
 ---
 
-## 2. Métricas y queries
-
-### 2.1 Prometheus queries (para Grafana y alertas)
+## 2. Queries reales (Prometheus)
 
 ```promql
-# p95 confirmación (F6.4 dashboard erp-overview panel 4)
-histogram_quantile(0.95, sum(rate(order_confirmation_latency_seconds_bucket[5m])) by (le))
+# p95 HTTP por servicio
+histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le, service))
 
-# Lag del bus (panel 5)
-outbox_pending{service="svc-ordenes"}
-outbox_lag_seconds{service="svc-obs"}
-
-# Error rate (panel 2)
+# Error rate 5xx por servicio
 sum(rate(http_requests_total{status=~"5.."}[5m])) by (service)
   /
 sum(rate(http_requests_total[5m])) by (service)
 
-# DLQ growth (alert HighDLQGrowth)
-increase(events_failed_total[5m]) > 5
+# Outbox
+outbox_pending{service="svc-ordenes"}
+outbox_lag_seconds{service="svc-ordenes"}
 
-# SLA breach (alert)
-increase(sla_warnings_total[5m]) > 3
+# DLQ / errores de eventos
+increase(events_failed_total[5m])
+events_dlq_total
+
+# SSE: solo clientes conectados (no latencia)
+sse_clients{service="svc-obs"}
+
+# Disponibilidad de targets
+up{job=~"svc-(productos|ordenes|stock|obs)"}
 ```
 
-### 2.2 Logs (Loki)
+### Logs (Loki)
 
 ```logql
 {service=~"svc-.*"} |= "error" | json | line_format "{{.time}} {{.service}} {{.msg}} correlation={{.correlationId}}"
-{service="svc-obs"} |= "order.created" | json | correlationId="..."
+{service="svc-obs"} |= "orden.creada" | json | correlationId="..."
 ```
 
-### 2.3 Traces (Tempo)
+### Traces (Tempo)
 
-- `service.name="svc-ordenes"` → span `POST /api/v1/ordenes` con `traceId` propagado vía `traceparent` (W3C) en `X-Correlation-Id` + `baggage`.
-- Buscar en Grafana Explore > Tempo > `TraceQL`: `{resource.service.name="svc-stock" && span.http.method="POST"}`
-- Ver en `grafana:3005` → `Explore` → `Tempo` → `Trace ID` desde `X-Correlation-Id` de la orden.
+- `service.name` lo fija cada servicio con `initTracing(serviceName)`; el collector ya **no**
+  hace `upsert` de `service.name`.
+- Buscar `{resource.service.name="svc-stock" && span.http.method="POST"}` o el `trace_id`
+  correlacionado con `X-Correlation-Id`.
 
 ---
 
 ## 3. Error budgets
 
-| SLO                    | Budget mensual (43m para 99.9%) | Acción si se quema 50% en 7d                                                           |
-| ---------------------- | ------------------------------- | -------------------------------------------------------------------------------------- |
-| Confirmación <5s 99.9% | 43m                             | Freeze de features, priorizar perf de `stock.reservado` (índice `stock` + `SAVEPOINT`) |
-| SSE <1s 99%            | 7h                              | Revisar `SSE_ADAPTER` (memory vs redis) y `nginx proxy_buffering off`                  |
-| Disponibilidad 99.9%   | 43m                             | Revisar `circuitBreaker` y `waitForDatabase` jitter                                    |
+| SLO                  | Budget mensual (99.9%) | Acción si se quema 50% en 7d                                           |
+| -------------------- | ---------------------- | ---------------------------------------------------------------------- |
+| Disponibilidad 99.9% | ~43m                   | Revisar `db_breaker_state`, `up` y logs de arranque                    |
+| Latencia p95 <500ms  | ~43m                   | Revisar pool/DB y outbox; comparar con `http_request_duration_seconds` |
+| Confirmación p95 <2s | por run k6             | Revisar `stock.reservado`, `FOR UPDATE` y relay del outbox             |
+| Outbox lag <1s (p95) | ~43m                   | Revisar Redis, workers y `outbox_lag_seconds`                          |
 
 ---
 
-## 4. Dashboards y runbooks
+## 4. Dashboards, reglas y runbooks
 
-- **Grafana:** `observability/grafana/dashboards/erp-overview.json` (RED + order p95 + outbox + SSE + SLA + DB pool + Loki) y `event-bus.json`.
-- **Prometheus:** `observability/prometheus/prometheus.yml` scrapea `/metrics` de `svc-*` + `rules.yml` con 6 alertas.
-- **Runbook:** `docs/runbook.md#observabilidad` (levantar stack, ver métricas, traces, logs).
+- **Grafana:** `observability/grafana/dashboards/erp-overview.json` y `event-bus.json`.
+  Grafana requiere `GRAFANA_ADMIN_PASSWORD` (no hay `admin/admin`).
+- **Prometheus:** `observability/prometheus/prometheus.yml` + `rules.yml` (8 reglas, incluye
+  `ServiceDown` y `ServiceTargetAbsent`).
+- **Alertmanager:** `observability/alertmanager/alertmanager.yml`, receiver local en
+  `127.0.0.1:9093`.
+- **Runbook:** `docs/runbook.md#13-observabilidad-metrics-traces-logs`.
 - **ADR:** `docs/adr/009-observabilidad.md`.
 
 ---
@@ -86,37 +104,31 @@ increase(sla_warnings_total[5m]) > 3
 ## 5. Cómo verificar localmente
 
 ```bash
-# 1. Levantar stack + observabilidad
-docker compose up -d
-docker compose -f docker-compose.observability.yml up -d
+# 1. Stack base + sellado de password de Grafana
+export GRAFANA_ADMIN_PASSWORD="$(openssl rand -base64 24)"
+docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
 
-# 2. Generar carga
+# 2. Generar carga (requiere seed y proyección de catálogo; ver docs/testing.md)
 npm run seed:large --workspace=@erp/svc-productos
-k6 run tests/load/order-flow.js  # si existe, o curl loop
+k6 run tests/load/order-flow.js --env ERP_BASE_URL=http://localhost:80 --env ERP_API_KEY="$ADMIN_API_KEY"
 
-# 3. Ver métricas
-curl -s http://localhost:3001/metrics | grep http_requests_total
-curl -s http://localhost:9090/api/v1/query?query=histogram_quantile(0.95,sum(rate(order_confirmation_latency_seconds_bucket[5m]))by(le))
+# 3. Métricas reales
+curl -s http://127.0.0.1:3001/metrics | grep -E 'http_requests_total|outbox_pending|outbox_lag_seconds'
+curl -s http://127.0.0.1:9090/api/v1/query --data-urlencode \
+  'query=histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le, service))'
 
-# 4. Ver Grafana
-open http://localhost:3005  # base demo: admin/admin; producción: password del secreto externo
-# Dashboard "ERP — Overview" → p95 <2s, lag <1s
-
-# 5. Ver traces
-open http://localhost:3005/explore  # Datasource Tempo → buscar traceId de X-Correlation-Id
-
-# 6. Ver logs
-curl -G -s "http://localhost:3100/loki/api/v1/query_range" --data-urlencode 'query={service="svc-obs"}' | jq .
-
-# 7. Ver alertas
-open http://localhost:9090/alerts
+# 4. Grafana / Tempo / Alertmanager
+open http://127.0.0.1:3005/explore
+open http://127.0.0.1:9093
 ```
 
-**Criterio Fase 6:** Dashboard muestra `order_confirmation_latency_seconds p95 <2s` y `event_bus_lag <1s` en carga 50 VUs; un `traceId` de `POST /api/v1/ordenes` es visible en Tempo/Grafana.
+**Criterio de carga:** k6 `order-flow` debe terminar con `order_confirmation_latency_seconds`
+p95 <2s y `failed_orders == 0`; el límite de nginx es 50 r/s para ese escenario.
 
 ---
 
 ## 6. Roadmap
 
-- **F7:** Añadir `k6` thresholds que fallen CI si `p95 >2s`.
-- **F11:** Migrar `loki` a S3 y `tempo` a GCS para retención 30d; añadir `Alertmanager` → `svc-notificaciones`.
+- Instrumentar `sla_warnings_total` en svc-obs para que `SLABreach` deje de depender de la API.
+- Evaluar `redis_exporter` si se quieren métricas de Redis en Prometheus (hoy no se scrapea).
+- Migrar Loki/Tempo a object storage para retención >24h (Tempo hoy retiene 24h).

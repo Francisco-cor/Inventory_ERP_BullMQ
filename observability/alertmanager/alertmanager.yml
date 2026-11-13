@@ -1,0 +1,19 @@
+# Alertmanager local: sin receivers externos. Las alertas quedan visibles en
+# http://127.0.0.1:9093 y en la API de Alertmanager para operadores locales.
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: local
+  group_by: ["alertname", "service"]
+  group_wait: 10s
+  group_interval: 5m
+  repeat_interval: 4h
+
+inhibit_rules:
+  - source_matchers: ['severity="critical"']
+    target_matchers: ['severity="warning"']
+    equal: ["alertname", "service"]
+
+receivers:
+  - name: local

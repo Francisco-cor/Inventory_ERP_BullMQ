@@ -12,11 +12,6 @@ processors:
     detectors: [env, system]
     system:
       hostname_sources: [os]
-  attributes:
-    actions:
-      - key: service.name
-        action: upsert
-        value: ${SERVICE_NAME:-unknown}
 
 exporters:
   otlp/tempo:
@@ -36,7 +31,7 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [batch, resourcedetection, attributes]
+      processors: [batch, resourcedetection]
       exporters: [otlp/tempo, spanmetrics, logging]
     metrics:
       receivers: [spanmetrics]
