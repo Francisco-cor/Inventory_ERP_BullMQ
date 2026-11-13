@@ -6,7 +6,7 @@ import { config } from "../config.js";
 // precisión. En este dominio los importes son dinero con 2 decimales y caben
 // holgadamente en un double (< 2^53), así que se exponen como number para
 // evitar conversiones manuales (y comparaciones erróneas) en las rutas.
-pg.types.setTypeParser(pg.types.TypeId.NUMERIC, (value: string) => Number(value));
+pg.types.setTypeParser(1700, (value: string) => Number(value));
 
 const { Pool } = pg;
 
