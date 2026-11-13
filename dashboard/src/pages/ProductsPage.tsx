@@ -1,9 +1,10 @@
+/// <reference types="vite/client" />
 import { useProducts } from "../hooks/useStock.js";
 import { Card, CardHeader, CardTitle, CardContent } from "../components/ui/card.js";
 import { TableSkeleton } from "../components/ui/skeleton.js";
 import { Badge } from "../components/ui/badge.js";
 
-const API_BASE = "";
+const API_BASE: string = import.meta.env.VITE_API_BASE ?? "";
 
 export function ProductsPage() {
   const { data: products = [], isLoading, error } = useProducts(API_BASE);

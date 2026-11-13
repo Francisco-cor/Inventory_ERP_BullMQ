@@ -2,9 +2,9 @@ FROM node:20-alpine AS build
 WORKDIR /app/dashboard
 
 # Copy only dashboard package files (self-contained, no monorepo deps)
-COPY dashboard/package.json dashboard/package-lock.json* ./
+COPY dashboard/package.json dashboard/package-lock.json ./
 
-RUN npm install
+RUN npm ci
 
 COPY dashboard/ .
 
