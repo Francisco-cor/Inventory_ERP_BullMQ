@@ -1,6 +1,11 @@
 import { pool } from "../db/pool.js";
 import { eventBus } from "../events/bus.js";
-import { CURRENT_SCHEMA_VERSION, getEventBusDestinations } from "@erp/event-bus";
+import {
+  getEventBusDestinations,
+  isCurrentSchemaVersion,
+  nextRetryDelayMs,
+  unsupportedSchemaVersionMessage,
+} from "@erp/event-bus";
 import type { DomainEvent, EventName, ServiceName } from "@erp/shared-types";
 import { randomUUID } from "node:crypto";
 
@@ -16,6 +21,7 @@ interface DeliveryRow {
   payload: unknown;
   correlation_id: string;
   created_at: Date;
+  schema_version: string;
   destination: ServiceName;
   leaseToken: string;
 }
@@ -45,6 +51,24 @@ async function tick(): Promise<void> {
   running = true;
   try {
     for (const row of await claimBatch()) {
+      // The relay publishes with the version stored at write time. Publishing an
+      // event whose contract no longer matches would silently corrupt consumers.
+      if (!isCurrentSchemaVersion(row.schema_version)) {
+        const message = unsupportedSchemaVersionMessage(row.schema_version, row.nombre_evento);
+        await markFailed(row, message, { forceDlq: true });
+        console.error(
+          JSON.stringify({
+            level: "error",
+            service: SERVICE_NAME,
+            outboxId: row.id,
+            destination: row.destination,
+            schemaVersion: row.schema_version,
+            msg: "outbox delivery dead-lettered: unsupported schema version",
+          })
+        );
+        continue;
+      }
+
       const event: DomainEvent = {
         id: row.id,
         name: row.nombre_evento as EventName,
@@ -52,7 +76,7 @@ async function tick(): Promise<void> {
         timestamp: new Date(row.created_at).toISOString(),
         source: SERVICE_NAME,
         correlationId: row.correlation_id,
-        schemaVersion: CURRENT_SCHEMA_VERSION,
+        schemaVersion: row.schema_version,
       };
       try {
         await (
@@ -89,19 +113,23 @@ async function claimBatch(): Promise<DeliveryRow[]> {
   try {
     await client.query("BEGIN");
     const destinations = getEventBusDestinations(SERVICE_NAME);
+    // Only materialize deliveries for events still awaiting publication. Rows
+    // already published or dead-lettered must never be revived here.
     await client.query(
       `INSERT INTO outbox_deliveries (outbox_id, destination)
        SELECT o.id, d.destination FROM outbox o
        CROSS JOIN unnest($1::text[]) AS d(destination)
-       WHERE o.published_at IS NULL
+       WHERE o.estado = 'pending' AND o.published_at IS NULL
        ON CONFLICT (outbox_id, destination) DO NOTHING`,
       [destinations]
     );
     const { rows } = await client.query(
       `SELECT o.id, o.nombre_evento, o.payload, o.correlation_id, o.created_at,
-              d.destination
+              o.schema_version, d.destination
        FROM outbox_deliveries d JOIN outbox o ON o.id = d.outbox_id
        WHERE d.published_at IS NULL AND d.estado = 'pending'
+         AND o.estado = 'pending' AND o.published_at IS NULL
+         AND (d.next_attempt_at IS NULL OR d.next_attempt_at <= NOW())
          AND (d.lease_until IS NULL OR d.lease_until < NOW())
        ORDER BY d.created_at ASC, o.created_at ASC LIMIT $1
        FOR UPDATE OF d SKIP LOCKED`,
@@ -134,8 +162,8 @@ async function markPublished(row: DeliveryRow): Promise<void> {
   await pool.query(
     `WITH delivered AS (
        UPDATE outbox_deliveries
-       SET published_at = NOW(), estado = 'published', attempts = attempts + 1,
-           lease_token = NULL, lease_until = NULL
+       SET published_at = NOW(), estado = 'published',
+           lease_token = NULL, lease_until = NULL, next_attempt_at = NULL
        WHERE outbox_id = $1 AND destination = $2 AND lease_token = $3
        RETURNING outbox_id
      )
@@ -149,8 +177,7 @@ async function markPublished(row: DeliveryRow): Promise<void> {
            WHEN EXISTS (SELECT 1 FROM outbox_deliveries x WHERE x.outbox_id = o.id AND x.estado = 'dlq')
              THEN o.published_at
            ELSE NOW()
-         END,
-         attempts = attempts + 1
+         END
      FROM delivered d
      WHERE o.id = d.outbox_id
        AND NOT EXISTS (SELECT 1 FROM outbox_deliveries p WHERE p.outbox_id = o.id AND p.published_at IS NULL AND p.estado = 'pending')`,
@@ -158,7 +185,11 @@ async function markPublished(row: DeliveryRow): Promise<void> {
   );
 }
 
-async function markFailed(row: DeliveryRow, message: string): Promise<void> {
+async function markFailed(
+  row: DeliveryRow,
+  message: string,
+  options: { forceDlq?: boolean } = {}
+): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -171,7 +202,13 @@ async function markFailed(row: DeliveryRow, message: string): Promise<void> {
     );
     const failed = rows[0] as
       { outbox_id: string; destination: string; attempts: number } | undefined;
-    if (failed && failed.attempts >= MAX_ATTEMPTS) {
+    if (!failed) {
+      // The lease was lost; another relay instance owns this delivery now.
+      await client.query("COMMIT");
+      return;
+    }
+
+    if (options.forceDlq || failed.attempts >= MAX_ATTEMPTS) {
       await client.query(
         `INSERT INTO outbox_delivery_dlq
            (outbox_id, destination, nombre_evento, payload, correlation_id, attempts, last_error)
@@ -181,7 +218,8 @@ async function markFailed(row: DeliveryRow, message: string): Promise<void> {
         [failed.outbox_id, failed.destination, failed.attempts, message.slice(0, 1000)]
       );
       await client.query(
-        `UPDATE outbox_deliveries SET estado = 'dlq', dead_lettered_at = NOW()
+        `UPDATE outbox_deliveries
+         SET estado = 'dlq', dead_lettered_at = NOW(), next_attempt_at = NULL
          WHERE outbox_id = $1 AND destination = $2`,
         [failed.outbox_id, failed.destination]
       );
@@ -191,6 +229,14 @@ async function markFailed(row: DeliveryRow, message: string): Promise<void> {
            AND EXISTS (SELECT 1 FROM outbox_deliveries WHERE outbox_id = $1 AND estado = 'dlq')
            AND NOT EXISTS (SELECT 1 FROM outbox_deliveries WHERE outbox_id = $1 AND estado = 'pending' AND published_at IS NULL)`,
         [failed.outbox_id]
+      );
+    } else {
+      const delayMs = nextRetryDelayMs(failed.attempts);
+      await client.query(
+        `UPDATE outbox_deliveries
+         SET next_attempt_at = NOW() + ($3 * INTERVAL '1 millisecond')
+         WHERE outbox_id = $1 AND destination = $2`,
+        [failed.outbox_id, failed.destination, delayMs]
       );
     }
     await client.query("COMMIT");

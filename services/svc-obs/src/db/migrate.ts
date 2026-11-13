@@ -19,6 +19,11 @@ const migrations = [
     file: "005_outbox_deliveries.sql",
     downFile: "005_outbox_deliveries_down.sql",
   },
+  {
+    version: "006_outbox_schema_version",
+    file: "006_outbox_schema_version.sql",
+    downFile: "006_outbox_schema_version_down.sql",
+  },
 ];
 
 const migrator = createMigrator({ migrations, migrationsDir, lockKey: 1004 });
