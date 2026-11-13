@@ -70,7 +70,7 @@ npm run test:integration --workspace=@erp/svc-productos  # 2 tests
 
 Total actual: **8 tests**. No hay `skip` condicional: si Docker no está disponible,
 testcontainers falla; no se marca el test como pasado. `svc-obs` no tiene
-`test/integration`, por eso el CI no lo ejecuta (aunque su `package.json` conserve el script).
+`test/integration`; su consumer, SSE y checker se cubren en E2E y en los tests de política.
 
 ---
 

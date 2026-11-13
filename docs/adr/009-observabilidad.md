@@ -47,7 +47,7 @@ Se evaluó cómo pasar de `SSE + logs` a 3 pilares (metrics, traces, logs) con S
   - `startMetricsUpdater(metrics, service, {getPoolMetrics, getOutboxPending, getOutboxLag, getSseClients}, 5s)` → `Gauge.set` periódico.
 - **Cada `services/*/src/index.ts`:**
   - `const metrics = createMetrics("svc-...")`, `registerHttpMetrics(app, ..., metrics)`, `app.get("/metrics", createMetricsHandler(metrics))` (antes de `registerSecurity`, sin auth para scraper), `startMetricsUpdater(..., getPoolMetrics, outboxPending/Lag, sseClients)`, `gracefulShutdown` limpia `clearInterval(metricsUpdater)`.
-  - `services/svc-obs` además expone `order_confirmation_latency_seconds` vía `metrics.orderConfirmationLatency.observe({service:"svc-obs", result}, duration)` (futuro: en `consumer.ts` al resolver SLA).
+  - `svc-ordenes` observa `order_confirmation_latency_seconds` al confirmar/cancelar en la saga y `svc-obs` incrementa `sla_warnings_total` por cada warning realmente emitido.
 
 ### c) Tracing OTEL (F6.3)
 
@@ -92,7 +92,7 @@ Se evaluó cómo pasar de `SSE + logs` a 3 pilares (metrics, traces, logs) con S
 
 ### g) Docs y DX (F6.7)
 
-- **`docs/slo.md`** define SLOs reales: `http p95 <500ms`, `outbox_lag_seconds <1s`, `outbox_pending <10`, `DLQ <1%`; confirmación y SSE se miden con k6. `sla_warnings_total` queda pendiente de instrumentar.
+- **`docs/slo.md`** define SLOs reales: `http p95 <500ms`, `outbox_lag_seconds <1s`, `outbox_pending <10`, `DLQ <1%`; confirmación y SSE se miden con Prometheus y k6.
 - **`README.md`** sección `Observabilidad` actualizada con `GET /metrics` por servicio y `docker compose -f docker-compose.yml -f docker-compose.observability.yml up`.
 - **`packages/env`** añade `OTEL_*` vars, `.env.example` documenta `OTEL_EXPORTER_OTLP_ENDPOINT` y `OTEL_ENABLED`.
 

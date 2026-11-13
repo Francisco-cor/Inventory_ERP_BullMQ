@@ -8,21 +8,20 @@
 
 ## 1. SLOs y fuentes reales
 
-| SLO                           | SLI / medida                                                                                     | Objetivo                     | Ventana | Fuente real                                                                  |
-| ----------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------- | ------- | ---------------------------------------------------------------------------- |
-| **Latencia HTTP**             | `histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le, service))` | p95 <500ms, p99 <1s          | 5m      | Prometheus (`http_request_duration_seconds_bucket{service}`)                 |
-| **Disponibilidad HTTP**       | `sum(rate(http_requests_total{status!~"5.."}[5m])) / sum(rate(http_requests_total[5m]))`         | 99.9%                        | 30d     | Prometheus (`http_requests_total{status,service}`)                           |
-| **Lag/pending del outbox**    | `outbox_lag_seconds`, `outbox_pending`                                                           | p95 lag <1s, pending <10     | 5m      | Prometheus, gauges por `service` (actualizados cada 5s)                      |
-| **DLQ de eventos**            | `increase(events_failed_total[5m])`                                                              | <1% de publicados            | 5m      | Prometheus (`events_failed_total{event_name,service,error_type}`)            |
-| **Confirmación de orden**     | Trend k6 `order_confirmation_latency_seconds` (POST → `orden.confirmada`)                        | p95 <2s                      | por run | `tests/load/order-flow.js` (métrica de cliente k6, no Prometheus)            |
-| **Entrega SSE**               | Trend k6 `sse_delivery_seconds` (evento visto en `event_log` tras confirmar)                     | p95 <1s                      | por run | `tests/load/order-flow.js`; en Prometheus solo existe el gauge `sse_clients` |
-| **SLA de órdenes pendientes** | `GET /api/v1/obs/sla/alerts` y tabla `ordenes_sla` (`estado_sla`, `creada_en`)                   | 0 warnings en estado estable | 5m      | API/DB de svc-obs                                                            |
+| SLO                           | SLI / medida                                                                                                                         | Objetivo                     | Ventana | Fuente real                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- | ------- | ---------------------------------------------------------------------------- |
+| **Latencia HTTP**             | `histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le, service))`                                     | p95 <500ms, p99 <1s          | 5m      | Prometheus (`http_request_duration_seconds_bucket{service}`)                 |
+| **Disponibilidad HTTP**       | `sum(rate(http_requests_total{status!~"5.."}[5m])) / sum(rate(http_requests_total[5m]))`                                             | 99.9%                        | 30d     | Prometheus (`http_requests_total{status,service}`)                           |
+| **Lag/pending del outbox**    | `outbox_lag_seconds`, `outbox_pending`                                                                                               | p95 lag <1s, pending <10     | 5m      | Prometheus, gauges por `service` (actualizados cada 5s)                      |
+| **DLQ de eventos**            | `increase(events_failed_total[5m])`                                                                                                  | <1% de publicados            | 5m      | Prometheus (`events_failed_total{event_name,service,error_type}`)            |
+| **Confirmación de orden**     | `histogram_quantile(0.95, sum(rate(order_confirmation_latency_seconds_bucket[5m])) by (le, service, result))` y Trend k6 equivalente | p95 <2s                      | 5m      | Prometheus (`svc-ordenes`) + `tests/load/order-flow.js`                      |
+| **Entrega SSE**               | Trend k6 `sse_delivery_seconds` (evento visto en `event_log` tras confirmar)                                                         | p95 <1s                      | por run | `tests/load/order-flow.js`; en Prometheus solo existe el gauge `sse_clients` |
+| **SLA de órdenes pendientes** | `increase(sla_warnings_total[5m])`, `GET /api/v1/obs/sla/alerts` y tabla `ordenes_sla`                                               | 0 warnings en estado estable | 5m      | Prometheus + API/DB de svc-obs                                               |
 
-> Importante: `packages/metrics` **declara** los histogramas/counters
-> `order_confirmation_latency_seconds` y `sla_warnings_total`, pero el código actual de los
-> servicios no los incrementa. Por eso la confirmación se mide con k6 y el SLA se consulta en
-> la API/tabla. La alerta `SLABreach` de `rules.yml` solo disparará cuando otra rama instrumente
-> `sla_warnings_total`.
+> `order_confirmation_latency_seconds` se observa en `svc-ordenes` al confirmar o cancelar una
+> orden por la saga, y `sla_warnings_total` se incrementa en el checker de `svc-obs` por cada
+> warning realmente emitido. k6 sigue midiendo la latencia de extremo a extremo desde el cliente
+> como contraste independiente.
 
 ### Detalle por flujo
 
@@ -129,6 +128,5 @@ p95 <2s y `failed_orders == 0`; el límite de nginx es 50 r/s para ese escenario
 
 ## 6. Roadmap
 
-- Instrumentar `sla_warnings_total` en svc-obs para que `SLABreach` deje de depender de la API.
-- Evaluar `redis_exporter` si se quieren métricas de Redis en Prometheus (hoy no se scrapea).
+- Añadir `redis_exporter` si se quieren métricas de Redis en Prometheus (hoy no se scrapea).
 - Migrar Loki/Tempo a object storage para retención >24h (Tempo hoy retiene 24h).

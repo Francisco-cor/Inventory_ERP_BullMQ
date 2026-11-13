@@ -662,7 +662,7 @@ curl -s http://127.0.0.1:9090/api/v1/targets | jq '.data.activeTargets[] | {job:
 # outbox_lag_seconds
 ```
 
-**Criterio Fase 6:** `order_confirmation_latency_seconds p95 <2s` y `event_bus_lag <1s`.
+**Criterio Fase 6:** `order_confirmation_latency_seconds p95 <2s` y `outbox_lag_seconds <1s`.
 
 ### Logs JSON estructurados
 
@@ -710,7 +710,7 @@ open http://127.0.0.1:3005  # usuario admin + GRAFANA_ADMIN_PASSWORD
 `observability/prometheus/rules.yml` (8 reglas):
 
 - `HighDLQGrowth` (`increase(events_failed_total[5m])>5`)
-- `SLABreach` (`increase(sla_warnings_total[5m])>3`; requiere instrumentar el contador, ver `docs/slo.md`)
+- `SLABreach` (`increase(sla_warnings_total[5m])>3`; contador instrumentado en el checker de `svc-obs`)
 - `OutboxLag` (`outbox_pending>100 or outbox_lag_seconds>30`)
 - `HighHttpErrorRate` (>5% 5xx)
 - `HighLatencyP95` (>500ms)
