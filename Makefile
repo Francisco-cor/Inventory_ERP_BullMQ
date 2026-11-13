@@ -3,8 +3,9 @@
 
 COMPOSE_BASE := docker compose
 COMPOSE_DEV  := docker compose -f docker-compose.yml -f docker-compose.dev.yml
+COMPOSE_OBS  := docker compose -f docker-compose.yml -f docker-compose.observability.yml
 
-.PHONY: help dev dev-watch up down restart logs clean build type-check lint lint-fix format format-check test seed migrate ps chaos chaos-scale obs-up obs-down obs-logs
+.PHONY: help dev dev-watch up down down-v restart logs logs-obs ps build type-check lint lint-fix format format-check test test-unit seed seed-large backup restore migrate compose-check chaos chaos-scale obs-up obs-down obs-logs clean
 
 help: ## Muestra esta ayuda
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -40,7 +41,6 @@ build: ## Build de todos los servicios (sin levantar)
 	$(COMPOSE_BASE) build
 
 type-check: ## Type-check en todos los workspaces
-	npm run type-check --workspaces --if-present
 	npm run type-check
 
 lint: ## Lint (eslint) en todo el repo
@@ -55,28 +55,37 @@ format: ## Formateo con Prettier
 format-check: ## Verifica formateo (CI)
 	npm run format:check
 
-test: ## Tests unitarios por workspace
-	npm run test --workspaces --if-present
+test: ## Tests unitarios + contract por workspace
+	npm run test:unit
+
+test-unit: ## Alias de make test
+	npm run test:unit
 
 seed: ## Ejecuta seeds determinísticos (requiere stack levantado)
-	@echo "Seeding productos/stock/ordenes..."
-	npm run seed --workspace=@erp/svc-productos
-	npm run seed --workspace=@erp/svc-ordenes
-	npm run seed --workspace=@erp/svc-stock
-	@echo "Seed completado. Verifica con curl http://localhost:80/api/v1/productos"
+	@bash scripts/seed.sh
 
 seed-large: ## Seed de 100 productos sintéticos para load tests
 	npm run seed:large --workspace=@erp/svc-productos
 	@echo "Seed large completado (100 productos SKU-LARGE-*)"
 
-backup: ## Backup de todas las DBs (pg_dump)
+backup: ## Backup de todas las DBs (pg_dump + pg_restore --list)
 	@bash scripts/backup.sh
 
-restore: ## Restore desde backup (uso: make restore BACKUP_DIR=./backups/...)
+restore: ## Restore desde backup (uso: make restore BACKUP_DIR=./backups/...; requiere servicios parados)
 	@bash scripts/restore.sh $(BACKUP_DIR)
 
-migrate: ## Ejecuta migraciones en todos los servicios
-	npm run migrate --workspaces --if-present
+migrate: ## Ejecuta migraciones en todos los servicios (DATABASE_URL por servicio)
+	@bash scripts/migrate.sh up
+
+migrate-validate: ## Valida checksums de migraciones aplicadas
+	@bash scripts/migrate.sh validate
+
+compose-check: ## Valida sintaxis de las combinaciones documentadas de Compose
+	@$(COMPOSE_BASE) -f docker-compose.yml config --quiet
+	@$(COMPOSE_BASE) -f docker-compose.yml -f docker-compose.dev.yml config --quiet
+	@GRAFANA_ADMIN_PASSWORD=$${GRAFANA_ADMIN_PASSWORD:-ci-check-password} $(COMPOSE_OBS) config --quiet
+	@$(COMPOSE_BASE) -f docker-compose.yml -f docker-compose.external-secrets.yml config --quiet
+	@echo "Compose OK: base, base+dev, base+obs, base+external-secrets"
 
 chaos: ## Chaos test — mata svc-stock mid-saga y verifica recuperación
 	@bash tests/chaos/kill-stock.sh
@@ -93,17 +102,18 @@ chaos-scale: ## Verifica escalado horizontal y health de svc-obs (2 réplicas)
 	@replicas=$$(docker compose ps --format '{{.Name}}' svc-obs | wc -l); \
 		test "$$replicas" -eq 2 || (echo "Se esperaban 2 réplicas de svc-obs, se encontraron $$replicas"; exit 1)
 	@echo "PASS: 2 réplicas healthy con SSE_ADAPTER=redis"
-	@echo "Para probar fan-out SSE entre clientes, sigue docs/runbook.md#escalado-horizontal."
+	@echo "Para probar fan-out SSE entre clientes, sigue docs/runbook.md#10-escalado-horizontal."
 
-obs-up: ## Levanta stack de observabilidad (Prometheus, Grafana, Loki, Tempo)
-	docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
-	@echo "Prometheus: http://localhost:9090  Grafana: http://localhost:3005 (admin/admin)  Loki: http://localhost:3100"
+obs-up: ## Levanta observabilidad (requiere GRAFANA_ADMIN_PASSWORD en el entorno)
+	@test -n "$$GRAFANA_ADMIN_PASSWORD" || (echo "GRAFANA_ADMIN_PASSWORD es obligatoria (mín. 8 caracteres)"; exit 1)
+	$(COMPOSE_OBS) up -d
+	@echo "Prometheus: http://127.0.0.1:9090  Grafana: http://127.0.0.1:3005  Loki: http://127.0.0.1:3100  Tempo: http://127.0.0.1:3200"
 
 obs-down: ## Baja observabilidad
-	docker compose -f docker-compose.yml -f docker-compose.observability.yml down
+	@GRAFANA_ADMIN_PASSWORD=$${GRAFANA_ADMIN_PASSWORD:-unused-during-down} $(COMPOSE_OBS) down
 
 obs-logs: ## Logs de observabilidad
-	docker compose -f docker-compose.observability.yml logs -f
+	@GRAFANA_ADMIN_PASSWORD=$${GRAFANA_ADMIN_PASSWORD:-unused-during-logs} $(COMPOSE_OBS) logs -f
 
 clean: ## Limpia dist, coverage y tsbuildinfo
 	rm -rf packages/*/dist services/*/dist dashboard/dist
