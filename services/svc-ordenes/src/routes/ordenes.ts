@@ -65,7 +65,7 @@ export async function ordenesRoutes(app: FastifyInstance) {
          LEFT JOIN lineas_orden l ON l.orden_id = o.id
          ${whereClause}
          GROUP BY o.id
-         ORDER BY o.creada_en DESC
+         ORDER BY o.creada_en DESC, o.id DESC
          LIMIT $1 OFFSET $2`,
         params
       );

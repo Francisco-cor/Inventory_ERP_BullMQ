@@ -76,7 +76,7 @@ export async function stockRoutes(app: FastifyInstance) {
       const { rows } = await pool.query(
         `SELECT producto_id, sku, disponible, reservado, total, actualizado_en
          FROM stock
-         ORDER BY sku
+         ORDER BY sku, producto_id
          LIMIT $1 OFFSET $2`,
         [pageSize, offset]
       );
@@ -310,7 +310,7 @@ export async function stockRoutes(app: FastifyInstance) {
         `SELECT id, tipo, delta, referencia_id, motivo, creado_en
          FROM movimientos_stock
          WHERE producto_id = $1
-         ORDER BY creado_en DESC
+         ORDER BY creado_en DESC, id DESC
          LIMIT $2 OFFSET $3`,
         [productoId, pageSize, offset]
       );

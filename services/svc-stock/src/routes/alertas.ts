@@ -36,7 +36,7 @@ export async function alertasRoutes(app: FastifyInstance) {
         `SELECT id, producto_id, sku, nivel_actual, umbral, tipo, resuelta, creada_en, resuelta_en
          FROM alertas_stock
          WHERE resuelta = $1
-         ORDER BY creada_en DESC
+         ORDER BY creada_en DESC, id DESC
          LIMIT $2 OFFSET $3`,
         [resuelta, pageSize, offset]
       );

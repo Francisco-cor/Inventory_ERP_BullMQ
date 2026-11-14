@@ -30,7 +30,7 @@ export async function adminRoutes(app: FastifyInstance) {
                 correlation_id, attempts, last_error, failed_at
          FROM outbox_delivery_dlq
          WHERE ($1::text IS NULL OR destination = $1)
-         ORDER BY failed_at DESC
+         ORDER BY failed_at DESC, id DESC
          LIMIT $2`,
         [destination ?? null, limit]
       );

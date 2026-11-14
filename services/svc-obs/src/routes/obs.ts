@@ -43,7 +43,7 @@ export async function obsRoutes(app: FastifyInstance): Promise<void> {
       const { rows } = await pool.query(
         `SELECT event_id, event_name, source, correlation_id, payload, emitido_en
          FROM event_log
-         ORDER BY emitido_en DESC
+         ORDER BY emitido_en DESC, event_id DESC
          LIMIT 50`
       );
       for (const row of rows.reverse()) {
@@ -138,7 +138,7 @@ export async function obsRoutes(app: FastifyInstance): Promise<void> {
           `SELECT event_id, event_name, source, correlation_id, payload, emitido_en, recibido_en
          FROM event_log
          ${where}
-         ORDER BY emitido_en DESC
+         ORDER BY emitido_en DESC, event_id DESC
          ${limitClause}`,
           params
         ),
@@ -176,7 +176,7 @@ export async function obsRoutes(app: FastifyInstance): Promise<void> {
               estado_sla
        FROM ordenes_sla
        WHERE estado_sla IN ('pendiente', 'sla_warning')
-       ORDER BY creada_en ASC`
+       ORDER BY creada_en ASC, orden_id ASC`
     );
 
     return reply.send({
@@ -198,7 +198,7 @@ export async function obsRoutes(app: FastifyInstance): Promise<void> {
                    ELSE EXTRACT(EPOCH FROM (NOW() - creada_en))::int
               END AS duracion_segundos
        FROM ordenes_sla
-       ORDER BY creada_en DESC
+       ORDER BY creada_en DESC, orden_id DESC
        LIMIT 100`
     );
 

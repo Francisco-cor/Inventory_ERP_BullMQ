@@ -34,7 +34,7 @@ export async function productosRoutes(app: FastifyInstance) {
         `SELECT id, sku, nombre, descripcion, precio, unidad, activo, creado_en, actualizado_en
          FROM productos
          WHERE activo = true
-         ORDER BY creado_en DESC
+         ORDER BY creado_en DESC, id DESC
          LIMIT $1 OFFSET $2`,
         [pageSize, offset]
       );
