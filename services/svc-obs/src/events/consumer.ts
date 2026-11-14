@@ -1,3 +1,4 @@
+import { createLogger } from "@erp/logger";
 import { EVENTS } from "@erp/event-bus";
 import type {
   DomainEvent,
@@ -10,6 +11,8 @@ import type { PoolClient } from "pg";
 import { pool } from "../db/pool.js";
 import { eventBus } from "./bus.js";
 import { broadcast } from "../sse/broker.js";
+
+const log = createLogger({ service: "svc-obs" });
 
 const OrdenCreadaSchema = z.object({
   orden: z.object({
@@ -105,7 +108,7 @@ async function storeEvent(
       payload: event.payload,
     });
   } catch (err) {
-    console.error("[consumer:obs] event broadcast failed", err);
+    log.error({ err }, "[consumer:obs] event broadcast failed");
   }
 
   return true;
@@ -164,7 +167,7 @@ async function onSlaWarning(event: DomainEvent): Promise<void> {
   try {
     await broadcast("sla_warning", parsed.data);
   } catch (err) {
-    console.error("[consumer:obs] SLA broadcast failed", err);
+    log.error({ err }, "[consumer:obs] SLA broadcast failed");
   }
 }
 

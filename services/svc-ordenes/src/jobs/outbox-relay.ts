@@ -1,3 +1,4 @@
+import { createLogger } from "@erp/logger";
 import { pool } from "../db/pool.js";
 import { eventBus } from "../events/bus.js";
 import {
@@ -8,6 +9,8 @@ import {
 } from "@erp/event-bus";
 import type { DomainEvent, EventName, ServiceName } from "@erp/shared-types";
 import { randomUUID } from "node:crypto";
+
+const log = createLogger({ service: "svc-ordenes" });
 
 const SERVICE_NAME: ServiceName = "svc-ordenes";
 const POLL_INTERVAL_MS = Number(process.env.OUTBOX_POLL_INTERVAL_MS ?? 500);
@@ -31,9 +34,10 @@ let running = false;
 
 export function startOutboxRelay(): void {
   if (timer) return;
-  console.log(`[outbox-relay:${SERVICE_NAME}] started — poll ${POLL_INTERVAL_MS}ms`);
+  log.info(`[outbox-relay:${SERVICE_NAME}] started — poll ${POLL_INTERVAL_MS}ms`);
   timer = setInterval(
-    () => void tick().catch((e) => console.error(`[outbox-relay:${SERVICE_NAME}] tick failed`, e)),
+    () =>
+      void tick().catch((e) => log.error({ err: e }, `[outbox-relay:${SERVICE_NAME}] tick failed`)),
     POLL_INTERVAL_MS
   );
   void tick().catch(() => void 0);
@@ -56,15 +60,13 @@ async function tick(): Promise<void> {
       if (!isCurrentSchemaVersion(row.schema_version)) {
         const message = unsupportedSchemaVersionMessage(row.schema_version, row.nombre_evento);
         await markFailed(row, message, { forceDlq: true });
-        console.error(
-          JSON.stringify({
-            level: "error",
-            service: SERVICE_NAME,
+        log.error(
+          {
             outboxId: row.id,
             destination: row.destination,
             schemaVersion: row.schema_version,
-            msg: "outbox delivery dead-lettered: unsupported schema version",
-          })
+          },
+          "outbox delivery dead-lettered: unsupported schema version"
         );
         continue;
       }
@@ -91,15 +93,9 @@ async function tick(): Promise<void> {
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         await markFailed(row, message);
-        console.error(
-          JSON.stringify({
-            level: "error",
-            service: SERVICE_NAME,
-            outboxId: row.id,
-            destination: row.destination,
-            error: message,
-            msg: "outbox delivery failed",
-          })
+        log.error(
+          { outboxId: row.id, destination: row.destination, error: message },
+          "outbox delivery failed"
         );
       }
     }

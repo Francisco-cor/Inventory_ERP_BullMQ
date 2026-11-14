@@ -1,3 +1,4 @@
+import { createLogger } from "@erp/logger";
 import pg from "pg";
 import { isInfrastructureFailure, waitForWithJitter, CircuitBreaker } from "@erp/resilience";
 import { config } from "../config.js";
@@ -7,6 +8,8 @@ import { config } from "../config.js";
 // holgadamente en un double (< 2^53), así que se exponen como number para
 // evitar conversiones manuales (y comparaciones erróneas) en las rutas.
 pg.types.setTypeParser(1700, (value: string) => Number(value));
+
+const log = createLogger({ service: "svc-obs" });
 
 const rawPool = new pg.Pool({
   connectionString: config.DATABASE_URL,
@@ -51,7 +54,7 @@ export const pool = new Proxy(rawPool, {
 }) as pg.Pool;
 
 rawPool.on("error", (err) => {
-  console.error("[db] Unexpected error on idle client:", err);
+  log.error({ err }, "[db] Unexpected error on idle client");
 });
 
 rawPool.on("connect", (client) => {
@@ -73,14 +76,14 @@ export async function waitForDatabase(retries = 20, baseDelayMs = 500): Promise<
         } finally {
           client.release();
         }
-        console.log("[db] PostgreSQL ready");
+        log.info("[db] PostgreSQL ready");
       },
       retries,
       baseDelayMs,
       5000
     );
   } catch (err) {
-    console.error("[db] PostgreSQL not available after retries", err);
+    log.error({ err }, "[db] PostgreSQL not available after retries");
     throw err;
   }
 }

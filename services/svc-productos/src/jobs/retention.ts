@@ -1,4 +1,7 @@
+import { createLogger } from "@erp/logger";
 import { pool } from "../db/pool.js";
+
+const log = createLogger({ service: "svc-productos" });
 
 const RETENTION_DAYS = Number(process.env.RETENTION_DAYS ?? 90);
 
@@ -12,7 +15,7 @@ export async function runRetention(): Promise<number> {
     [RETENTION_DAYS]
   );
   const total = (c1 ?? 0) + (c2 ?? 0);
-  if (total > 0) console.log(`[retention:productos] deleted ${total} rows`);
+  if (total > 0) log.info(`[retention:productos] deleted ${total} rows`);
   return total;
 }
 
@@ -21,7 +24,7 @@ export function startRetentionJob(): void {
   if (timer) return;
   setTimeout(() => void runRetention().catch(() => void 0), 10_000);
   timer = setInterval(() => void runRetention().catch(() => void 0), 24 * 60 * 60 * 1000);
-  console.log(`[retention:productos] scheduled`);
+  log.info(`[retention:productos] scheduled`);
 }
 export async function stopRetentionJob(): Promise<void> {
   if (timer) {

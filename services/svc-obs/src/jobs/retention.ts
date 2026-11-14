@@ -1,4 +1,7 @@
+import { createLogger } from "@erp/logger";
 import { pool } from "../db/pool.js";
+
+const log = createLogger({ service: "svc-obs" });
 
 const RETENTION_DAYS = Number(process.env.RETENTION_DAYS ?? 90);
 export async function runRetention(): Promise<number> {
@@ -22,7 +25,7 @@ export async function runRetention(): Promise<number> {
   total += c3 ?? 0;
 
   if (total > 0) {
-    console.log(`[retention:obs] deleted ${total} rows (retention ${RETENTION_DAYS}d)`);
+    log.info(`[retention:obs] deleted ${total} rows (retention ${RETENTION_DAYS}d)`);
     await pool.query("VACUUM (VERBOSE) event_log").catch(() => void 0);
   }
   return total;
@@ -34,14 +37,14 @@ export function startRetentionJob(): void {
   if (timer) return;
   // Run at startup after 10s, then every 24h
   setTimeout(
-    () => void runRetention().catch((e) => console.error("[retention:obs] failed", e)),
+    () => void runRetention().catch((e) => log.error({ err: e }, "[retention:obs] failed")),
     10_000
   );
   timer = setInterval(
-    () => void runRetention().catch((e) => console.error("[retention:obs] failed", e)),
+    () => void runRetention().catch((e) => log.error({ err: e }, "[retention:obs] failed")),
     24 * 60 * 60 * 1000
   );
-  console.log(`[retention:obs] scheduled every 24h (retention ${RETENTION_DAYS}d)`);
+  log.info(`[retention:obs] scheduled every 24h (retention ${RETENTION_DAYS}d)`);
 }
 
 export async function stopRetentionJob(): Promise<void> {

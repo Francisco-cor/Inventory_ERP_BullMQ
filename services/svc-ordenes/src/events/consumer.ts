@@ -1,3 +1,4 @@
+import { createLogger } from "@erp/logger";
 import { EVENTS } from "@erp/event-bus";
 import type {
   DomainEvent,
@@ -20,6 +21,8 @@ function observeConfirmation(
   const latencySeconds = Math.max(0, (Date.now() - new Date(creadaEn).getTime()) / 1000);
   metrics.orderConfirmationLatency.observe({ service: "svc-ordenes", result }, latencySeconds);
 }
+
+const log = createLogger({ service: "svc-ordenes" });
 
 const StockReservadoSchema = z.object({
   ordenId: z.string().uuid(),
@@ -211,7 +214,7 @@ async function onStockReservado(
     await client.query("BEGIN");
     if (await isAlreadyProcessed(client, event.id, event.name)) {
       await client.query("COMMIT");
-      console.log(`[consumer:ordenes] Skipping duplicate ${event.id}`);
+      log.info(`[consumer:ordenes] Skipping duplicate ${event.id}`);
       return;
     }
 
@@ -236,7 +239,7 @@ async function onStockReservado(
         event.correlationId,
         client
       );
-      console.warn(
+      log.warn(
         `[consumer:ordenes] Reserva tardía para orden cancelada ${ordenId}; compensación emitida`
       );
     } else if (estado === "pendiente") {
@@ -254,12 +257,12 @@ async function onStockReservado(
           event.correlationId,
           client
         );
-        console.log(`[consumer:ordenes] Orden ${ordenId} confirmada`);
+        log.info(`[consumer:ordenes] Orden ${ordenId} confirmada`);
       }
     } else if (estado === undefined) {
-      console.warn(`[consumer:ordenes] Orden ${ordenId} no existe; reserva sin compensar`);
+      log.warn(`[consumer:ordenes] Orden ${ordenId} no existe; reserva sin compensar`);
     } else {
-      console.warn(
+      log.warn(
         `[consumer:ordenes] stock.reservado duplicado para orden ${ordenId} en estado ${estado}`
       );
     }
@@ -286,7 +289,7 @@ async function onStockInsuficiente(
     await client.query("BEGIN");
     if (await isAlreadyProcessed(client, event.id, event.name)) {
       await client.query("COMMIT");
-      console.log(`[consumer:ordenes] Skipping duplicate ${event.id}`);
+      log.info(`[consumer:ordenes] Skipping duplicate ${event.id}`);
       return;
     }
 
@@ -305,7 +308,7 @@ async function onStockInsuficiente(
         event.correlationId,
         client
       );
-      console.log(`[consumer:ordenes] Orden ${ordenId} cancelada — stock insuficiente (${sku})`);
+      log.info(`[consumer:ordenes] Orden ${ordenId} cancelada — stock insuficiente (${sku})`);
     }
     await client.query("COMMIT");
   } catch (err) {

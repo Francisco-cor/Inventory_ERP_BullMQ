@@ -1,4 +1,7 @@
+import { createLogger } from "@erp/logger";
 import { pool } from "../db/pool.js";
+
+const log = createLogger({ service: "svc-ordenes" });
 
 const RETENTION_DAYS = Number(process.env.RETENTION_DAYS ?? 90);
 
@@ -15,7 +18,7 @@ export async function runRetention(): Promise<number> {
     `DELETE FROM idempotency_keys WHERE expires_at < NOW()`
   );
   const total = (c1 ?? 0) + (c2 ?? 0) + (c3 ?? 0);
-  if (total > 0) console.log(`[retention:ordenes] deleted ${total} rows`);
+  if (total > 0) log.info(`[retention:ordenes] deleted ${total} rows`);
   return total;
 }
 
@@ -24,7 +27,7 @@ export function startRetentionJob(): void {
   if (timer) return;
   setTimeout(() => void runRetention().catch(() => void 0), 10_000);
   timer = setInterval(() => void runRetention().catch(() => void 0), 24 * 60 * 60 * 1000);
-  console.log(`[retention:ordenes] scheduled`);
+  log.info(`[retention:ordenes] scheduled`);
 }
 export async function stopRetentionJob(): Promise<void> {
   if (timer) {

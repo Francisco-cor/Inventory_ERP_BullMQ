@@ -1,7 +1,10 @@
+import { createLogger } from "@erp/logger";
 import type { ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 
 // In-memory SSE client registry (per replica)
+const log = createLogger({ service: "svc-obs" });
+
 const clients = new Map<string, ServerResponse>();
 
 // ─── Redis adapter (optional, for horizontal scaling) ───────────────────────
@@ -62,7 +65,7 @@ export async function initSseBroker(opts?: {
 
   if (opts?.adapter) adapter = opts.adapter;
   if (adapter !== "redis") {
-    console.log(`[sse:broker] adapter=memory (clients local only)`);
+    log.info(`[sse:broker] adapter=memory (clients local only)`);
     return;
   }
 
@@ -85,12 +88,8 @@ export async function initSseBroker(opts?: {
     pub = new Redis(connection);
     sub = new Redis(connection);
 
-    pub.on("error", (e: unknown) =>
-      console.error("[sse:broker] pub redis error", e instanceof Error ? e.message : String(e))
-    );
-    sub.on("error", (e: unknown) =>
-      console.error("[sse:broker] sub redis error", e instanceof Error ? e.message : String(e))
-    );
+    pub.on("error", (e: unknown) => log.error({ err: e }, "[sse:broker] pub redis error"));
+    sub.on("error", (e: unknown) => log.error({ err: e }, "[sse:broker] sub redis error"));
 
     await Promise.all([pub.connect(), sub.connect()]);
     await sub.subscribe(CHANNEL);
@@ -101,13 +100,13 @@ export async function initSseBroker(opts?: {
         const { eventType, data } = JSON.parse(message) as { eventType: string; data: unknown };
         localBroadcast(eventType, data);
       } catch (e) {
-        console.error("[sse:broker] failed to parse redis message", e);
+        log.error({ err: e }, "[sse:broker] failed to parse redis message");
       }
     });
 
-    console.log(`[sse:broker] adapter=redis channel=${CHANNEL} host=${host}:${port}`);
+    log.info(`[sse:broker] adapter=redis channel=${CHANNEL} host=${host}:${port}`);
   } catch (e) {
-    console.error("[sse:broker] redis init failed, fallback to memory", e);
+    log.error({ err: e }, "[sse:broker] redis init failed, fallback to memory");
     adapter = "memory";
     try {
       await pub?.quit();
@@ -148,7 +147,7 @@ export async function broadcast(eventType: string, data: unknown): Promise<void>
       await pub.publish(CHANNEL, payload);
       return;
     } catch (e) {
-      console.error("[sse:broker] publish failed, fallback local", e);
+      log.error({ err: e }, "[sse:broker] publish failed, fallback local");
       localBroadcast(eventType, data);
       return;
     }

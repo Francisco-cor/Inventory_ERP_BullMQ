@@ -38,6 +38,20 @@ export default tseslint.config(
     },
   },
   {
+    // CLIs, seeds and the OTel bootstrap legitimately write to stdout/stderr:
+    // they run outside the request lifecycle and have no structured logger.
+    files: [
+      "services/*/src/seed*.ts",
+      "services/*/src/seed/**/*.ts",
+      "services/*/src/db/migrate-cli.ts",
+      "packages/db-migrate/**/*.ts",
+      "packages/tracing/**/*.ts",
+    ],
+    rules: {
+      "no-console": "off",
+    },
+  },
+  {
     files: ["**/*.js"],
     ...tseslint.configs.disableTypeChecked,
   },

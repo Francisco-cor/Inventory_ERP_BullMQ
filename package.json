@@ -20,7 +20,7 @@
     "build": "npm run build:packages && npm run build:services",
     "migrate": "bash scripts/migrate.sh",
     "type-check": "npm run type-check --workspaces --if-present",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings=0",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

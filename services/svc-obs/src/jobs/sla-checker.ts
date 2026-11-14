@@ -1,3 +1,4 @@
+import { createLogger } from "@erp/logger";
 import { Queue, Worker } from "bullmq";
 import { randomUUID } from "node:crypto";
 import { EVENTS } from "@erp/event-bus";
@@ -6,6 +7,8 @@ import { publishEvent } from "../events/publisher.js";
 import { config } from "../config.js";
 import { segundosPendiente } from "./sla-policy.js";
 import type { ServiceMetrics } from "@erp/metrics";
+
+const log = createLogger({ service: "svc-obs" });
 
 const SLA_THRESHOLD_SECONDS = config.SLA_THRESHOLD_SECONDS;
 const CHECK_INTERVAL_MS = config.SLA_CHECK_INTERVAL_MS;
@@ -63,7 +66,7 @@ export async function startSlaChecker(
       ]);
 
       if (acquired !== "OK") {
-        console.log("[sla-checker] Lock held by another instance — skipping run");
+        log.info("[sla-checker] Lock held by another instance — skipping run");
         return;
       }
 
@@ -101,7 +104,7 @@ export async function startSlaChecker(
               creadaEn: row.creada_en.toISOString(),
               segundosPendiente: segundosPendiente(row.creada_en),
             };
-            console.log(`[sla-checker] SLA_WARNING: orden ${row.orden_id}`);
+            log.info(`[sla-checker] SLA_WARNING: orden ${row.orden_id}`);
             metrics?.slaWarnings.inc({ service: "svc-obs" });
             await publishEvent(EVENTS.SLA_WARNING, alert, row.orden_id, client);
           }
@@ -128,10 +131,10 @@ export async function startSlaChecker(
   );
 
   worker.on("failed", (job, err) => {
-    console.error(`[sla-checker] Job ${job?.id} failed: ${err.message}`);
+    log.error({ err, jobId: job?.id }, "[sla-checker] job failed");
   });
 
-  console.log(
+  log.info(
     `[sla-checker] Started — threshold: ${SLA_THRESHOLD_SECONDS}s, interval: ${CHECK_INTERVAL_MS}ms`
   );
 }

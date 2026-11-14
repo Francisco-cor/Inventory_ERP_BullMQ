@@ -10,7 +10,7 @@
     "start": "node dist/index.js",
     "migrate": "tsx src/db/migrate-cli.ts",
     "type-check": "tsc -b",
-    "lint": "eslint src",
+    "lint": "eslint src --max-warnings=0",
     "test": "vitest run src/domain",
     "seed": "tsx src/seed.ts",
     "test:watch": "vitest",

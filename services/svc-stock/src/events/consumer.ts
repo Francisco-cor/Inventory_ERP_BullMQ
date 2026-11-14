@@ -1,3 +1,4 @@
+import { createLogger } from "@erp/logger";
 import { EVENTS } from "@erp/event-bus";
 import type { DomainEvent, OrdenCreadaPayload, OrdenCanceladaPayload } from "@erp/shared-types";
 import type { PoolClient } from "pg";
@@ -6,6 +7,8 @@ import { pool } from "../db/pool.js";
 import { publishEvent } from "./publisher.js";
 import { eventBus } from "./bus.js";
 import { evaluarReserva, tipoAlertaStock } from "../domain/stock-policy.js";
+
+const log = createLogger({ service: "svc-stock" });
 
 const STOCK_UMBRAL = Number(process.env.STOCK_ALERTA_UMBRAL ?? 10);
 
@@ -112,7 +115,7 @@ async function onOrdenCreada(event: DomainEvent<OrdenCreadaPayload>): Promise<vo
     // rolls back this record, letting the job be safely retried on failure.
     if (await isAlreadyProcessed(client, event.id, event.name)) {
       await client.query("COMMIT");
-      console.log(`[consumer:stock] Skipping duplicate ${event.id}`);
+      log.info(`[consumer:stock] Skipping duplicate ${event.id}`);
       return;
     }
 
@@ -123,7 +126,7 @@ async function onOrdenCreada(event: DomainEvent<OrdenCreadaPayload>): Promise<vo
     );
     if (canceladas.length > 0) {
       await client.query("COMMIT");
-      console.warn(`[consumer:stock] Orden ${orden.id} ya cancelada — no se reserva stock`);
+      log.warn(`[consumer:stock] Orden ${orden.id} ya cancelada — no se reserva stock`);
       return;
     }
 
@@ -154,7 +157,7 @@ async function onOrdenCreada(event: DomainEvent<OrdenCreadaPayload>): Promise<vo
         // Roll back only the stock changes; keep the idempotency record.
         await client.query("ROLLBACK TO SAVEPOINT pre_reservation");
         await client.query("RELEASE SAVEPOINT pre_reservation");
-        console.warn(`[consumer:stock] Stock insuficiente para ${linea.sku} (orden ${orden.id})`);
+        log.warn(`[consumer:stock] Stock insuficiente para ${linea.sku} (orden ${orden.id})`);
 
         await publishEvent(
           EVENTS.STOCK_INSUFICIENTE,
@@ -243,7 +246,7 @@ async function onOrdenCreada(event: DomainEvent<OrdenCreadaPayload>): Promise<vo
     }
 
     await client.query("COMMIT");
-    console.log(`[consumer:stock] Stock reservado para orden ${orden.id}`);
+    log.info(`[consumer:stock] Stock reservado para orden ${orden.id}`);
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;
@@ -265,7 +268,7 @@ async function onOrdenCancelada(event: DomainEvent<OrdenCanceladaPayload>): Prom
 
     if (await isAlreadyProcessed(client, event.id, event.name)) {
       await client.query("COMMIT");
-      console.log(`[consumer:stock] Skipping duplicate ${event.id}`);
+      log.info(`[consumer:stock] Skipping duplicate ${event.id}`);
       return;
     }
 
@@ -329,7 +332,7 @@ async function onOrdenCancelada(event: DomainEvent<OrdenCanceladaPayload>): Prom
 
     await client.query("COMMIT");
 
-    console.log(`[consumer:stock] Stock liberado para orden cancelada ${ordenId}`);
+    log.info(`[consumer:stock] Stock liberado para orden cancelada ${ordenId}`);
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;
@@ -363,7 +366,7 @@ async function onProductoCreado(
     );
 
     await client.query("COMMIT");
-    console.log(`[consumer:stock] Stock inicializado para producto ${producto.sku}`);
+    log.info(`[consumer:stock] Stock inicializado para producto ${producto.sku}`);
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;
