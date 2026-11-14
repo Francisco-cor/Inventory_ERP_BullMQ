@@ -23,7 +23,7 @@ function createSecretFiles() {
   };
   writeFileSync(files.database, "postgresql://user:password@db:5432/orders\n");
   writeFileSync(files.apiKey, "admin-key-from-file\n");
-  writeFileSync(files.jwt, "jwt-secret-from-file-123456\n");
+  writeFileSync(files.jwt, "jwt-secret-from-file-1234567890abcdef\n");
   writeFileSync(files.redis, "redis-secret-from-file\n");
   return files;
 }
@@ -40,7 +40,7 @@ describe("file-backed environment secrets", () => {
 
     expect(resolved.DATABASE_URL).toBe("postgresql://user:password@db:5432/orders");
     expect(resolved.ADMIN_API_KEY).toBe("admin-key-from-file");
-    expect(resolved.JWT_SECRET).toBe("jwt-secret-from-file-123456");
+    expect(resolved.JWT_SECRET).toBe("jwt-secret-from-file-1234567890abcdef");
     expect(resolved.REDIS_PASSWORD).toBe("redis-secret-from-file");
     expect(
       validateEnv({ ...resolved, ADMIN_API_KEY: "a".repeat(32), NODE_ENV: "production" })
@@ -52,5 +52,40 @@ describe("file-backed environment secrets", () => {
     expect(() => resolveFileSecrets({ REDIS_PASSWORD_FILE: "/missing/redis-password" })).toThrow(
       /No se pudo leer REDIS_PASSWORD_FILE/
     );
+  });
+
+  it("requires JWT_SECRET and an API key registry in production", () => {
+    const base = {
+      DATABASE_URL: "postgres://user:pass@db:5432/db",
+      NODE_ENV: "production" as const,
+      ADMIN_API_KEY: "a".repeat(32),
+      JWT_SECRET: "b".repeat(32),
+    };
+    expect(() => validateEnv(base)).not.toThrow();
+    expect(() => validateEnv({ ...base, JWT_SECRET: undefined })).toThrow(/JWT_SECRET/);
+    expect(() => validateEnv({ ...base, ADMIN_API_KEY: undefined, API_KEYS: undefined })).toThrow(
+      /ADMIN_API_KEY o API_KEYS/
+    );
+  });
+
+  it("rejects malformed API_KEYS and AUTH_USERS", () => {
+    const base = {
+      DATABASE_URL: "postgres://user:pass@db:5432/db",
+      NODE_ENV: "production" as const,
+      ADMIN_API_KEY: "a".repeat(32),
+      JWT_SECRET: "b".repeat(32),
+    };
+    expect(() => validateEnv({ ...base, API_KEYS: "not-json" })).toThrow(/API_KEYS/);
+    expect(() =>
+      validateEnv({ ...base, API_KEYS: JSON.stringify([{ kid: "k", key: "short" }]) })
+    ).toThrow(/API_KEYS/);
+    expect(() =>
+      validateEnv({
+        ...base,
+        AUTH_USERS: JSON.stringify([
+          { username: "ana", role: "admin", passwordHash: "plain-text" },
+        ]),
+      })
+    ).toThrow(/AUTH_USERS/);
   });
 });

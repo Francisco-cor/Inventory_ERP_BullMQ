@@ -26,8 +26,16 @@ const BaseEnvSchema = z
       .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
       .default("info"),
     ADMIN_API_KEY: z.string().optional(),
+    // Registro versionado de claves: [{ "kid": "...", "key": "...", "scopes": ["read"], "role": "lector" }]
+    // Permite rotar sin cortar el servicio manteniendo dos claves activas.
+    API_KEYS: z.string().optional(),
     CORS_ORIGIN: z.string().optional(),
-    JWT_SECRET: z.string().min(16, "JWT_SECRET debe tener al menos 16 caracteres").optional(),
+    JWT_SECRET: z.string().min(32, "JWT_SECRET debe tener al menos 32 caracteres").optional(),
+    SESSION_TTL_SECONDS: z.coerce.number().int().min(300).max(604_800).default(28_800),
+    // "false" solo para desarrollo sin TLS; en producción el default es true.
+    SESSION_COOKIE_SECURE: z.enum(["true", "false"]).optional(),
+    // Usuarios del dashboard: [{ "username": "...", "role": "admin", "passwordHash": "scrypt$..." }]
+    AUTH_USERS: z.string().optional(),
     DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
 
     // Servicio stock
@@ -63,32 +71,160 @@ const BaseEnvSchema = z
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: z.string().optional(),
     OTEL_DIAG: z.string().optional(),
   })
-  .superRefine((data, ctx) => {
+  .superRefine(makeAuthEnvRefine({ requireApiKey: true }));
+
+interface AuthEnvShape {
+  NODE_ENV: "development" | "production" | "test";
+  ADMIN_API_KEY?: string;
+  API_KEYS?: string;
+  AUTH_USERS?: string;
+  JWT_SECRET?: string;
+}
+
+function makeAuthEnvRefine(options: { requireApiKey: boolean }) {
+  return (data: AuthEnvShape, ctx: z.RefinementCtx): void => {
+    if (data.API_KEYS) {
+      const issue = validateApiKeysJson(data.API_KEYS, data.NODE_ENV === "production");
+      if (issue) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["API_KEYS"], message: issue });
+      }
+    }
+
+    if (data.AUTH_USERS) {
+      const issue = validateAuthUsersJson(data.AUTH_USERS);
+      if (issue) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["AUTH_USERS"], message: issue });
+      }
+    }
+
     if (data.NODE_ENV !== "production") return;
-    if (!data.ADMIN_API_KEY) {
+
+    if (options.requireApiKey && !data.ADMIN_API_KEY && !data.API_KEYS) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["ADMIN_API_KEY"],
-        message: "ADMIN_API_KEY es requerido en production (fail-closed)",
+        message: "ADMIN_API_KEY o API_KEYS es requerido en production (fail-closed)",
       });
-      return;
     }
     // 32 caracteres es el mínimo razonable para una clave aleatoria
     // (p. ej. `openssl rand -hex 32`); evita valores tipo "changeme".
-    if (data.ADMIN_API_KEY.length < 32) {
+    if (data.ADMIN_API_KEY && data.ADMIN_API_KEY.length < 32) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["ADMIN_API_KEY"],
         message: "ADMIN_API_KEY debe tener al menos 32 caracteres en production",
       });
     }
-  });
+    if (!data.JWT_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["JWT_SECRET"],
+        message: "JWT_SECRET es requerido en production para firmar sesiones",
+      });
+    }
+  };
+}
+
+/** Entorno de `svc-auth`: no necesita base de datos ni Redis. */
+export const AuthEnvSchema = z
+  .object({
+    NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
+    PORT: z.coerce.number().int().min(1).max(65535).default(3005),
+    HOST: z.string().default("0.0.0.0"),
+    LOG_LEVEL: z
+      .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
+      .default("info"),
+    ADMIN_API_KEY: z.string().optional(),
+    API_KEYS: z.string().optional(),
+    CORS_ORIGIN: z.string().optional(),
+    JWT_SECRET: z.string().min(32, "JWT_SECRET debe tener al menos 32 caracteres").optional(),
+    SESSION_TTL_SECONDS: z.coerce.number().int().min(300).max(604_800).default(28_800),
+    SESSION_COOKIE_SECURE: z.enum(["true", "false"]).optional(),
+    AUTH_USERS: z.string().optional(),
+  })
+  .superRefine(makeAuthEnvRefine({ requireApiKey: false }));
+
+export type AuthEnv = z.infer<typeof AuthEnvSchema>;
+
+function validateApiKeysJson(raw: string, production: boolean): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return "API_KEYS no es JSON válido";
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    return "API_KEYS debe ser un array JSON no vacío";
+  }
+  const kids = new Set<string>();
+  for (const [index, entry] of parsed.entries()) {
+    if (!entry || typeof entry !== "object") return `API_KEYS[${index}] debe ser un objeto`;
+    const key = entry as Record<string, unknown>;
+    if (typeof key.kid !== "string" || key.kid.length === 0 || key.kid.length > 64) {
+      return `API_KEYS[${index}].kid inválido`;
+    }
+    if (kids.has(key.kid)) return `API_KEYS contiene kid duplicado: ${key.kid}`;
+    kids.add(key.kid);
+    const minLength = production ? 32 : 16;
+    if (typeof key.key !== "string" || key.key.length < minLength) {
+      return `API_KEYS[${index}].key debe tener al menos ${minLength} caracteres`;
+    }
+    if (key.role !== undefined && !["admin", "operador", "lector"].includes(String(key.role))) {
+      return `API_KEYS[${index}].role inválido`;
+    }
+    if (key.scopes !== undefined) {
+      if (!Array.isArray(key.scopes) || key.scopes.length === 0) {
+        return `API_KEYS[${index}].scopes debe ser un array no vacío`;
+      }
+      if (!key.scopes.every((scope) => ["read", "write", "admin"].includes(String(scope)))) {
+        return `API_KEYS[${index}].scopes contiene un valor inválido`;
+      }
+    }
+  }
+  return null;
+}
+
+function validateAuthUsersJson(raw: string): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return "AUTH_USERS no es JSON válido";
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    return "AUTH_USERS debe ser un array JSON no vacío";
+  }
+  const usernames = new Set<string>();
+  for (const [index, entry] of parsed.entries()) {
+    if (!entry || typeof entry !== "object") return `AUTH_USERS[${index}] debe ser un objeto`;
+    const user = entry as Record<string, unknown>;
+    if (typeof user.username !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(user.username)) {
+      return `AUTH_USERS[${index}].username inválido`;
+    }
+    if (usernames.has(user.username)) {
+      return `AUTH_USERS contiene username duplicado: ${user.username}`;
+    }
+    usernames.add(user.username);
+    if (!["admin", "operador", "lector"].includes(String(user.role))) {
+      return `AUTH_USERS[${index}].role inválido`;
+    }
+    if (
+      typeof user.passwordHash !== "string" ||
+      !/^scrypt\$\d+\$\d+\$\d+\$[A-Za-z0-9_-]+\$[A-Za-z0-9_-]+$/.test(user.passwordHash)
+    ) {
+      return `AUTH_USERS[${index}].passwordHash inválido (use scripts/hash-password.mjs)`;
+    }
+  }
+  return null;
+}
 
 export type Env = z.infer<typeof BaseEnvSchema>;
 
 const FILE_BACKED_SECRETS = [
   "DATABASE_URL",
   "ADMIN_API_KEY",
+  "API_KEYS",
+  "AUTH_USERS",
   "JWT_SECRET",
   "REDIS_PASSWORD",
 ] as const;
@@ -111,21 +247,31 @@ export function resolveFileSecrets(raw: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return resolved;
 }
 
-export function validateEnv(raw: NodeJS.ProcessEnv = process.env): Env {
+function parseEnv<T>(schema: z.ZodTypeAny, raw: NodeJS.ProcessEnv, label: string): T {
   const resolved = resolveFileSecrets(raw);
   if (raw === process.env) {
     for (const name of FILE_BACKED_SECRETS) {
       if (resolved[name]) process.env[name] = resolved[name];
     }
   }
-  const parsed = BaseEnvSchema.safeParse(resolved);
+  const parsed = schema.safeParse(resolved);
   if (!parsed.success) {
     const formatted = parsed.error.issues
       .map((i) => `  - ${i.path.join(".")}: ${i.message}`)
       .join("\n");
-    throw new Error(`[env] Invalid environment variables:\n${formatted}\n\nCheck .env.example`);
+    throw new Error(
+      `[env] Invalid environment variables (${label}):\n${formatted}\n\nCheck .env.example`
+    );
   }
-  return parsed.data;
+  return parsed.data as T;
+}
+
+export function validateEnv(raw: NodeJS.ProcessEnv = process.env): Env {
+  return parseEnv(BaseEnvSchema, raw, "service");
+}
+
+export function validateAuthEnv(raw: NodeJS.ProcessEnv = process.env): AuthEnv {
+  return parseEnv(AuthEnvSchema, raw, "svc-auth");
 }
 
 // Helper para validar sin lanzar, útil en tests
