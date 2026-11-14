@@ -40,6 +40,11 @@ const migrations = [
     file: "010_outbox_schema_version.sql",
     downFile: "010_outbox_schema_version_down.sql",
   },
+  {
+    version: "011_retention_indexes",
+    file: "011_retention_indexes.sql",
+    downFile: "011_retention_indexes_down.sql",
+  },
 ];
 
 const migrator = createMigrator({ migrations, migrationsDir, lockKey: 1003 });

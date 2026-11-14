@@ -4,25 +4,32 @@ import { pool } from "../db/pool.js";
 const log = createLogger({ service: "svc-obs" });
 
 const RETENTION_DAYS = Number(process.env.RETENTION_DAYS ?? 90);
+const RECEIPTS_RETENTION_DAYS = 30;
+
 export async function runRetention(): Promise<number> {
   let total = 0;
-  // event_log
-  const { rowCount: c1 } = await pool.query(
-    `DELETE FROM event_log WHERE emitido_en < NOW() - INTERVAL '1 day' * $1`,
-    [RETENTION_DAYS]
-  );
-  total += c1 ?? 0;
-  // outbox published
-  const { rowCount: c2 } = await pool.query(
+  const remove = async (sql: string, params: unknown[] = []): Promise<void> => {
+    const { rowCount } = await pool.query(sql, params);
+    total += rowCount ?? 0;
+  };
+
+  await remove(`DELETE FROM event_log WHERE emitido_en < NOW() - INTERVAL '1 day' * $1`, [
+    RETENTION_DAYS,
+  ]);
+  await remove(
     `DELETE FROM outbox WHERE published_at IS NOT NULL AND published_at < NOW() - INTERVAL '1 day' * $1`,
     [RETENTION_DAYS]
   );
-  total += c2 ?? 0;
-  // eventos_recibidos (idempotency) — keep 30 days
-  const { rowCount: c3 } = await pool.query(
-    `DELETE FROM eventos_recibidos WHERE recibido_en < NOW() - INTERVAL '30 days'`
+  await remove(
+    `DELETE FROM outbox WHERE estado = 'failed' AND created_at < NOW() - INTERVAL '1 day' * $1`,
+    [RETENTION_DAYS]
   );
-  total += c3 ?? 0;
+  await remove(`DELETE FROM outbox_delivery_dlq WHERE failed_at < NOW() - INTERVAL '1 day' * $1`, [
+    RETENTION_DAYS,
+  ]);
+  await remove(`DELETE FROM eventos_recibidos WHERE recibido_en < NOW() - INTERVAL '1 day' * $1`, [
+    RECEIPTS_RETENTION_DAYS,
+  ]);
 
   if (total > 0) {
     log.info(`[retention:obs] deleted ${total} rows (retention ${RETENTION_DAYS}d)`);
@@ -35,7 +42,6 @@ let timer: NodeJS.Timeout | null = null;
 
 export function startRetentionJob(): void {
   if (timer) return;
-  // Run at startup after 10s, then every 24h
   setTimeout(
     () => void runRetention().catch((e) => log.error({ err: e }, "[retention:obs] failed")),
     10_000
@@ -44,9 +50,10 @@ export function startRetentionJob(): void {
     () => void runRetention().catch((e) => log.error({ err: e }, "[retention:obs] failed")),
     24 * 60 * 60 * 1000
   );
-  log.info(`[retention:obs] scheduled every 24h (retention ${RETENTION_DAYS}d)`);
+  log.info(
+    `[retention:obs] scheduled every 24h (events ${RETENTION_DAYS}d, receipts ${RECEIPTS_RETENTION_DAYS}d)`
+  );
 }
-
 export async function stopRetentionJob(): Promise<void> {
   if (timer) {
     clearInterval(timer);
