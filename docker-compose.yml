@@ -26,8 +26,23 @@ volumes:
   pg-stock-data:
   pg-obs-data:
   redis-data:
+  nginx-certs:
 
 services:
+  # ── certgen (solo desarrollo) ───────────────────────────────────────────────
+  # Genera una CA y un certificado autofirmado en el volumen nginx-certs para
+  # que `docker compose up` funcione sin pasos manuales. En producción monte
+  # certificados reales en /etc/nginx/certs y no levante este servicio.
+  certgen:
+    build:
+      context: ./nginx/certgen
+    container_name: certgen
+    restart: "no"
+    volumes:
+      - nginx-certs:/certs
+    networks:
+      - erp-internal
+
   # ── postgres-productos ──────────────────────────────────────────────────────
   postgres-productos:
     image: postgres:16-alpine
@@ -146,6 +161,8 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       ADMIN_API_KEY: ${ADMIN_API_KEY:-}
+      API_KEYS: ${API_KEYS:-}
+      JWT_SECRET: ${JWT_SECRET:-}
       OUTBOX_LEASE_MS: ${OUTBOX_LEASE_MS:-30000}
       OUTBOX_MAX_ATTEMPTS: ${OUTBOX_MAX_ATTEMPTS:-20}
       LOG_LEVEL: info
@@ -196,6 +213,8 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       ADMIN_API_KEY: ${ADMIN_API_KEY:-}
+      API_KEYS: ${API_KEYS:-}
+      JWT_SECRET: ${JWT_SECRET:-}
       PRODUCTOS_SERVICE_URL: http://svc-productos:3001
       CATALOG_REQUEST_TIMEOUT_MS: 1500
       OUTBOX_LEASE_MS: ${OUTBOX_LEASE_MS:-30000}
@@ -248,6 +267,8 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       ADMIN_API_KEY: ${ADMIN_API_KEY:-}
+      API_KEYS: ${API_KEYS:-}
+      JWT_SECRET: ${JWT_SECRET:-}
       OUTBOX_LEASE_MS: ${OUTBOX_LEASE_MS:-30000}
       OUTBOX_MAX_ATTEMPTS: ${OUTBOX_MAX_ATTEMPTS:-20}
       LOG_LEVEL: info
@@ -325,6 +346,8 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       ADMIN_API_KEY: ${ADMIN_API_KEY:-}
+      API_KEYS: ${API_KEYS:-}
+      JWT_SECRET: ${JWT_SECRET:-}
       OUTBOX_LEASE_MS: ${OUTBOX_LEASE_MS:-30000}
       OUTBOX_MAX_ATTEMPTS: ${OUTBOX_MAX_ATTEMPTS:-20}
       LOG_LEVEL: info
@@ -367,6 +390,46 @@ services:
       retries: 5
       start_period: 20s
 
+  # ── svc-auth (login del dashboard) ──────────────────────────────────────────
+  svc-auth:
+    build:
+      context: .
+      dockerfile: services/svc-auth/Dockerfile
+    container_name: svc-auth
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3005
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-}
+      API_KEYS: ${API_KEYS:-}
+      JWT_SECRET: ${JWT_SECRET:-}
+      AUTH_USERS: ${AUTH_USERS:-}
+      SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-28800}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      LOG_LEVEL: info
+    networks:
+      - erp-internal
+    logging: *default-logging
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+    mem_limit: 256m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3005/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
   # ── dashboard ────────────────────────────────────────────────────────────────
   dashboard:
     build:
@@ -374,17 +437,21 @@ services:
       dockerfile: dashboard/Dockerfile
     container_name: dashboard
     restart: unless-stopped
-    ports:
-      - "3000:3000"
-    depends_on:
-      nginx:
-        condition: service_healthy
+    # Ya no se publica en el host: se accede por nginx en https://localhost/.
+    expose:
+      - "3000"
     logging: *default-logging
     deploy:
       resources:
         limits: *limits-small
     networks:
       - erp-internal
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   # ── nginx (reverse proxy) ───────────────────────────────────────────────────
   nginx:
@@ -393,9 +460,13 @@ services:
     restart: unless-stopped
     ports:
       - "80:80"
+      - "443:443"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - nginx-certs:/etc/nginx/certs:ro
     depends_on:
+      certgen:
+        condition: service_completed_successfully
       svc-productos:
         condition: service_healthy
       svc-ordenes:
@@ -404,6 +475,10 @@ services:
         condition: service_healthy
       svc-obs:
         condition: service_healthy
+      svc-auth:
+        condition: service_healthy
+      dashboard:
+        condition: service_healthy
     networks:
       - erp-internal
     logging: *default-logging
@@ -411,7 +486,11 @@ services:
       resources:
         limits: *limits-small
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/health/nginx || exit 1"]
+      test:
+        [
+          "CMD-SHELL",
+          "wget -q -O /dev/null --no-check-certificate https://127.0.0.1/health/nginx || exit 1",
+        ]
       interval: 15s
       timeout: 5s
       retries: 3

@@ -12,6 +12,7 @@ export default tseslint.config(
       "dashboard/dist/**",
       "**/*.conf",
       "nginx/**",
+      "scripts/*.mjs",
     ],
   },
   eslint.configs.recommended,

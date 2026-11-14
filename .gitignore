@@ -17,3 +17,6 @@ SONDEO_INVENTORY_ERP_BULLMQ.md
 # Artefactos generados localmente por scripts
 backups/
 openapi/
+
+# Certificados locales de desarrollo (nunca se versionan)
+nginx/certs/

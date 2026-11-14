@@ -41,6 +41,8 @@ services:
       DATABASE_URL: postgres://productos_user:productos_pass@postgres-productos:5432/productos_db
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-0123456789abcdef0123456789}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key-0123456789abcdef}
       OUTBOX_LEASE_MS: "30000"
       LOG_LEVEL: debug
       CHOKIDAR_USEPOLLING: "true"
@@ -117,6 +119,8 @@ services:
       DATABASE_URL: postgres://ordenes_user:ordenes_pass@postgres-ordenes:5432/ordenes_db
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-0123456789abcdef0123456789}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key-0123456789abcdef}
       PRODUCTOS_SERVICE_URL: http://svc-productos:3001
       CATALOG_REQUEST_TIMEOUT_MS: "1500"
       OUTBOX_LEASE_MS: "30000"
@@ -192,6 +196,8 @@ services:
       DATABASE_URL: postgres://stock_user:stock_pass@postgres-stock:5432/stock_db
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-0123456789abcdef0123456789}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key-0123456789abcdef}
       OUTBOX_LEASE_MS: "30000"
       LOG_LEVEL: debug
       STOCK_ALERTA_UMBRAL: 10
@@ -266,6 +272,8 @@ services:
       DATABASE_URL: postgres://obs_user:obs_pass@postgres-obs:5432/obs_db
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-0123456789abcdef0123456789}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key-0123456789abcdef}
       OUTBOX_LEASE_MS: "30000"
       LOG_LEVEL: debug
       SLA_THRESHOLD_SECONDS: 60
@@ -305,6 +313,52 @@ services:
           path: ./services/svc-obs
           target: /app/services/svc-obs
 
+  # ── svc-auth (dev) ────────────────────────────────────────────────────────
+  svc-auth:
+    build:
+      context: .
+      dockerfile: services/svc-auth/Dockerfile
+      target: deps
+    volumes:
+      - ./package.json:/app/package.json:ro
+      - ./package-lock.json:/app/package-lock.json:ro
+      - ./tsconfig.base.json:/app/tsconfig.base.json:ro
+      - ./packages/env:/app/packages/env
+      - ./packages/auth:/app/packages/auth
+      - ./packages/logger:/app/packages/logger
+      - ./services/svc-auth:/app/services/svc-auth
+      - erp-node-modules:/app/node_modules
+    command: >
+      sh -c "npm run build --workspace=@erp/logger
+      && npm run build --workspace=@erp/env
+      && npm run build --workspace=@erp/auth
+      && npm run dev --workspace=@erp/svc-auth"
+    environment:
+      NODE_ENV: development
+      PORT: 3005
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-0123456789abcdef0123456789}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key-0123456789abcdef}
+      AUTH_USERS: ${AUTH_USERS:-}
+      SESSION_COOKIE_SECURE: "false"
+      LOG_LEVEL: debug
+      CHOKIDAR_USEPOLLING: "true"
+    ports:
+      - "3005:3005"
+    develop:
+      watch:
+        - action: sync
+          path: ./packages/env
+          target: /app/packages/env
+        - action: sync
+          path: ./packages/auth
+          target: /app/packages/auth
+        - action: sync
+          path: ./packages/logger
+          target: /app/packages/logger
+        - action: sync
+          path: ./services/svc-auth
+          target: /app/services/svc-auth
+
   # ── dashboard (dev: Vite HMR) ─────────────────────────────────────────────
   dashboard:
     build:
@@ -319,14 +373,13 @@ services:
     environment:
       NODE_ENV: development
       CHOKIDAR_USEPOLLING: "true"
-    depends_on:
-      nginx:
-        condition: service_healthy
+      VITE_PROXY_TARGET: https://nginx
 
-  # ── nginx: sin cambios, solo hereda del base ──────────────────────────────
+  # ── nginx: TLS también en dev ─────────────────────────────────────────────
   nginx:
     ports:
       - "80:80"
+      - "443:443"
 
 volumes:
   erp-node-modules:
