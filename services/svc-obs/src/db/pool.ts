@@ -58,12 +58,13 @@ rawPool.on("error", (err) => {
 });
 
 rawPool.on("connect", (client) => {
-  void client.query(
-    `SET statement_timeout = '${Number(process.env.DB_STATEMENT_TIMEOUT_MS ?? 5000)}'`
-  );
-  void client.query(
-    `SET idle_in_transaction_session_timeout = '${Number(process.env.DB_IDLE_TX_TIMEOUT_MS ?? 30000)}'`
-  );
+  // One query avoids concurrent queries on the same client (rejected by pg 9).
+  void client
+    .query(
+      `SET statement_timeout = '${Number(process.env.DB_STATEMENT_TIMEOUT_MS ?? 5000)}';
+       SET idle_in_transaction_session_timeout = '${Number(process.env.DB_IDLE_TX_TIMEOUT_MS ?? 30000)}'`
+    )
+    .catch((err) => log.error({ err }, "[db] failed to set session timeouts"));
 });
 
 export async function waitForDatabase(retries = 20, baseDelayMs = 500): Promise<void> {
