@@ -319,9 +319,17 @@ export async function ordenesRoutes(app: FastifyInstance) {
           properties: { id: { type: "string", format: "uuid" } },
           required: ["id"],
         },
+        headers: {
+          type: "object",
+          properties: {
+            "idempotency-key": { type: "string", minLength: 8, maxLength: 64 },
+            "x-api-key": { type: "string" },
+            "x-correlation-id": { type: "string" },
+          },
+        },
         body: {
           type: "object",
-          properties: { motivo: { type: "string" } },
+          properties: { motivo: { type: "string", maxLength: 500 } },
         },
       },
     },
@@ -330,9 +338,42 @@ export async function ordenesRoutes(app: FastifyInstance) {
       const { motivo } = (req.body as { motivo?: string }) ?? {};
       const correlationId = (req.headers["x-correlation-id"] as string | undefined) ?? randomUUID();
 
+      const idemKey = (req.headers["idempotency-key"] as string | undefined)?.trim();
+      let requestHash = "";
+      if (idemKey) {
+        if (idemKey.length < 8 || idemKey.length > 64) {
+          return reply.status(400).send({
+            error: "ValidationError",
+            message: "Idempotency-Key debe tener entre 8 y 64 caracteres",
+            statusCode: 400,
+            timestamp: new Date().toISOString(),
+          });
+        }
+        requestHash = hashBody({ ordenId: id, motivo: motivo ?? null });
+      }
+
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+
+        if (idemKey) {
+          await lockIdempotencyKey(client, idemKey);
+          await removeExpiredIdempotencyKey(idemKey, client);
+          const cached = await getIdempotent(idemKey, requestHash, client);
+          if (cached) {
+            await client.query("COMMIT");
+            if ("conflict" in cached) {
+              return reply.status(422).send({
+                error: "IdempotencyConflict",
+                message: "Idempotency-Key ya usada con diferente payload",
+                statusCode: 422,
+                timestamp: new Date().toISOString(),
+              });
+            }
+            return reply.status(cached.status).send(cached.body);
+          }
+        }
+
         const { rows: current } = await client.query(
           "SELECT estado FROM ordenes WHERE id = $1 FOR UPDATE",
           [id]
@@ -378,8 +419,12 @@ export async function ordenesRoutes(app: FastifyInstance) {
 
         await publishEvent(EVENTS.ORDEN_CANCELADA, { ordenId: id, motivo }, correlationId, client);
 
+        const responseBody = { data: rows[0] };
+        if (idemKey) {
+          await saveIdempotent(idemKey, requestHash, 200, responseBody, client);
+        }
         await client.query("COMMIT");
-        return { data: rows[0] };
+        return responseBody;
       } catch (err) {
         await client.query("ROLLBACK");
         throw err;
