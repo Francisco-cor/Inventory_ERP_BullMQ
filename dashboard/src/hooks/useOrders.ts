@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import type { OrdenSla } from "../types.js";
+import { apiFetch } from "../lib/api.js";
 
 export interface OrdersSlaResponse {
   data: OrdenSla[];
 }
 
 async function fetchOrdersSla(apiBase: string): Promise<OrdenSla[]> {
-  const res = await fetch(`${apiBase}/api/v1/obs/sla/ordenes`);
-  if (!res.ok) throw new Error(`Failed to fetch orders SLA: ${res.status}`);
+  const res = await apiFetch(`${apiBase}/api/v1/obs/sla/ordenes`);
   const json = (await res.json()) as OrdersSlaResponse;
   return json.data ?? [];
 }
@@ -25,8 +25,7 @@ export function useOrdersSla(apiBase: string, enabled = true) {
 }
 
 export async function fetchOrderDetail(apiBase: string, ordenId: string) {
-  const res = await fetch(`${apiBase}/api/v1/ordenes/${ordenId}`);
-  if (!res.ok) throw new Error(`Order ${ordenId} not found`);
+  const res = await apiFetch(`${apiBase}/api/v1/ordenes/${ordenId}`);
   const json = await res.json();
   return json.data ?? json;
 }

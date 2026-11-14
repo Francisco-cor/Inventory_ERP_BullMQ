@@ -65,7 +65,7 @@ export function useSse({ sseUrl, onSlaWarning, onEvent }: UseSseOptions) {
 
     function connect() {
       if (!active) return;
-      es = new EventSource(sseUrl);
+      es = new EventSource(sseUrl, { withCredentials: true });
 
       es.addEventListener("event", (e: MessageEvent) => {
         attempt = 0;

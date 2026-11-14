@@ -2,6 +2,8 @@ import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Link, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ErrorBoundary } from "./components/ErrorBoundary.js";
+import { AuthProvider, useAuth } from "./auth/AuthContext.js";
+import { LoginPage } from "./pages/LoginPage.js";
 
 // Route-level code splitting keeps recharts and the detail/products views out
 // of the initial dashboard bundle.
@@ -49,6 +51,7 @@ function NavLink({ to, children }: { to: string; children: React.ReactNode }) {
 }
 
 function Header() {
+  const { user, logout } = useAuth();
   return (
     <header className="sticky top-0 z-40 flex items-center justify-between border-b bg-[#0d1117] px-4 py-3">
       <div className="flex items-center gap-6">
@@ -64,26 +67,39 @@ function Header() {
           <NavLink to="/stock">Stock</NavLink>
         </nav>
       </div>
-      <div className="flex items-center gap-2">
-        <span className="hidden text-[11px] text-muted-foreground md:inline">
-          React Query + SSE · sin polling
-        </span>
-        <div className="flex gap-1">
-          {["productos", "ordenes", "stock", "obs"].map((svc) => (
-            <span
-              key={svc}
-              className="rounded border bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground"
-            >
-              svc-{svc}
-            </span>
-          ))}
-        </div>
+      <div className="flex items-center gap-3">
+        {user ? (
+          <span className="hidden text-[11px] text-muted-foreground md:inline">
+            {user.id} · {user.role}
+          </span>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => void logout()}
+          className="rounded-md border px-2 py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          Salir
+        </button>
       </div>
     </header>
   );
 }
 
 function AppRoutes() {
+  const { status } = useAuth();
+
+  if (status === "loading") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background" role="status">
+        <p className="text-xs text-muted-foreground">Comprobando sesión…</p>
+      </div>
+    );
+  }
+
+  if (status === "anonymous") {
+    return <LoginPage />;
+  }
+
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <Header />
@@ -124,9 +140,11 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <BrowserRouter>
-          <AppRoutes />
-        </BrowserRouter>
+        <AuthProvider>
+          <BrowserRouter>
+            <AppRoutes />
+          </BrowserRouter>
+        </AuthProvider>
       </ToastProvider>
     </QueryClientProvider>
   );

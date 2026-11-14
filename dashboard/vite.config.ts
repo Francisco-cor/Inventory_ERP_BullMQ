@@ -10,8 +10,11 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/api": {
-        target: "http://localhost",
+        // En Compose el target es https://nginx (certificado autofirmado);
+        // en host, https://localhost. secure:false solo acepta el cert local.
+        target: process.env.VITE_PROXY_TARGET ?? "https://localhost",
         changeOrigin: true,
+        secure: false,
       },
     },
   },

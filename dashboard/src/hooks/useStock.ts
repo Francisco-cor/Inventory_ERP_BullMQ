@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { apiFetch } from "../lib/api.js";
 
 export interface StockAlertItem {
   id: string;
@@ -11,8 +12,7 @@ export interface StockAlertItem {
 }
 
 async function fetchStockAlerts(apiBase: string): Promise<StockAlertItem[]> {
-  const res = await fetch(`${apiBase}/api/v1/stock/alertas`);
-  if (!res.ok) throw new Error(`Failed to fetch alerts: ${res.status}`);
+  const res = await apiFetch(`${apiBase}/api/v1/stock/alertas`);
   const json = await res.json();
   return json.data ?? [];
 }
@@ -59,8 +59,7 @@ export function useProducts(apiBase: string) {
   return useQuery({
     queryKey: ["products"],
     queryFn: async () => {
-      const res = await fetch(`${apiBase}/api/v1/productos`);
-      if (!res.ok) throw new Error("Failed to fetch products");
+      const res = await apiFetch(`${apiBase}/api/v1/productos`);
       const json = await res.json();
       return json.data ?? [];
     },
