@@ -41,6 +41,8 @@ describe("OrdersTable", () => {
     expect(screen.getByText("Órdenes — SLA")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/11111111/)).toBeInTheDocument());
     expect(screen.getByText("PENDIENTE")).toBeInTheDocument();
+    const row = screen.getByRole("link", { name: /Abrir orden/ });
+    expect(row).toHaveAttribute("tabindex", "0");
   });
 
   it("shows empty state when no orders", async () => {

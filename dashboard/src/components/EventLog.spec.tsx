@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { EventLog } from "./EventLog.js";
 import type { EventEntry } from "../types.js";
 
@@ -36,13 +36,14 @@ describe("EventLog", () => {
     expect(screen.getByText("○ desconectado")).toBeInTheDocument();
   });
 
-  it("filters without full re-render total — shows filtered count via memo", async () => {
-    const { rerender } = render(<EventLog events={mockEvents} connected={true} />);
-    expect(screen.getByText("orden.creada")).toBeInTheDocument();
-    // Simulate filter by rerendering with filtered prop? Actually EventLog filters internally via input.
-    // Here we test that filter logic keeps both initially
-    rerender(<EventLog events={mockEvents} connected={true} />);
-    expect(screen.getAllByText(/orden|stock/).length).toBeGreaterThan(0);
+  it("filters events by the search input", async () => {
+    render(<EventLog events={mockEvents} connected={true} />);
+    fireEvent.change(screen.getByLabelText(/Filtrar eventos/), {
+      target: { value: "stock" },
+    });
+
+    await waitFor(() => expect(screen.queryByText("orden.creada")).not.toBeInTheDocument());
+    expect(screen.getByText("stock.reservado")).toBeInTheDocument();
   });
 
   it("empty state shows esperando", () => {

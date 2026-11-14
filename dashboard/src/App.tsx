@@ -1,10 +1,22 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Link, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { DashboardPage } from "./pages/DashboardPage.js";
-import { OrderDetailPage } from "./pages/OrderDetailPage.js";
-import { ProductsPage } from "./pages/ProductsPage.js";
-import { StockPage } from "./pages/StockPage.js";
 import { ErrorBoundary } from "./components/ErrorBoundary.js";
+
+// Route-level code splitting keeps recharts and the detail/products views out
+// of the initial dashboard bundle.
+const DashboardPage = lazy(async () => ({
+  default: (await import("./pages/DashboardPage.js")).DashboardPage,
+}));
+const OrderDetailPage = lazy(async () => ({
+  default: (await import("./pages/OrderDetailPage.js")).OrderDetailPage,
+}));
+const ProductsPage = lazy(async () => ({
+  default: (await import("./pages/ProductsPage.js")).ProductsPage,
+}));
+const StockPage = lazy(async () => ({
+  default: (await import("./pages/StockPage.js")).StockPage,
+}));
 import { ToastProvider } from "./components/ui/toast.js";
 import { cn } from "./lib/utils.js";
 
@@ -23,6 +35,7 @@ function NavLink({ to, children }: { to: string; children: React.ReactNode }) {
   return (
     <Link
       to={to}
+      aria-current={active ? "page" : undefined}
       className={cn(
         "rounded-md px-3 py-1 text-xs font-medium transition-colors",
         active
@@ -76,20 +89,28 @@ function AppRoutes() {
       <Header />
       <main className="flex-1">
         <ErrorBoundary>
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-            <Route path="/ordenes/:id" element={<OrderDetailPage />} />
-            <Route path="/productos" element={<ProductsPage />} />
-            <Route path="/stock" element={<StockPage />} />
-            <Route
-              path="*"
-              element={
-                <div className="p-8 text-center text-sm text-muted-foreground">
-                  404 — No encontrado
-                </div>
-              }
-            />
-          </Routes>
+          <Suspense
+            fallback={
+              <div className="p-8 text-center text-xs text-muted-foreground" role="status">
+                Cargando…
+              </div>
+            }
+          >
+            <Routes>
+              <Route path="/" element={<DashboardPage />} />
+              <Route path="/ordenes/:id" element={<OrderDetailPage />} />
+              <Route path="/productos" element={<ProductsPage />} />
+              <Route path="/stock" element={<StockPage />} />
+              <Route
+                path="*"
+                element={
+                  <div className="p-8 text-center text-sm text-muted-foreground">
+                    404 — No encontrado
+                  </div>
+                }
+              />
+            </Routes>
+          </Suspense>
         </ErrorBoundary>
       </main>
       <footer className="border-t px-4 py-2 text-center text-[10px] text-muted-foreground">

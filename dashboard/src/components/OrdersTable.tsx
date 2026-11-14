@@ -73,7 +73,11 @@ export function OrdersTable({ apiBase, slaWarningIds }: Props) {
               <thead className="sticky top-0 bg-card">
                 <tr className="border-b">
                   {["Orden ID", "Estado", "Creada", "Duración"].map((h) => (
-                    <th key={h} className="px-4 py-2 text-left text-xs text-muted-foreground">
+                    <th
+                      key={h}
+                      scope="col"
+                      className="px-4 py-2 text-left text-xs text-muted-foreground"
+                    >
                       {h}
                     </th>
                   ))}
@@ -85,9 +89,18 @@ export function OrdersTable({ apiBase, slaWarningIds }: Props) {
                   return (
                     <tr
                       key={o.ordenId}
+                      role="link"
+                      tabIndex={0}
+                      aria-label={`Abrir orden ${o.ordenId}`}
                       onClick={() => navigate(`/ordenes/${o.ordenId}`)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          navigate(`/ordenes/${o.ordenId}`);
+                        }
+                      }}
                       className={cn(
-                        "cursor-pointer border-b border-[#21262d] hover:bg-accent/50 transition-colors",
+                        "cursor-pointer border-b border-[#21262d] hover:bg-accent/50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                         isSla && "bg-red-950/20"
                       )}
                     >

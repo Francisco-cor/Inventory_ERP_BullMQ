@@ -85,6 +85,7 @@ export function EventLog({ events, connected, onClear }: Props) {
           </span>
         </CardTitle>
         <Input
+          aria-label="Filtrar eventos por nombre, servicio o correlationId"
           placeholder="Filtrar por nombre, servicio, correlationId…"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}

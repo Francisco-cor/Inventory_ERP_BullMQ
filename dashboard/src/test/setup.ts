@@ -12,6 +12,14 @@ globalThis.ResizeObserver = class {
   disconnect() {}
 } as unknown as typeof ResizeObserver;
 
+interface MockEventSource {
+  dispatch: (type: string, data: unknown) => void;
+}
+
+const eventSourceInstances: MockEventSource[] = [];
+(globalThis as unknown as { __eventSources: MockEventSource[] }).__eventSources =
+  eventSourceInstances;
+
 globalThis.EventSource = class {
   url: string;
   onopen: ((e: Event) => void) | null = null;
@@ -20,6 +28,7 @@ globalThis.EventSource = class {
   private listeners: Record<string, ((e: MessageEvent) => void)[]> = {};
   constructor(url: string) {
     this.url = url;
+    eventSourceInstances.push(this);
     setTimeout(() => this.onopen?.(new Event("open")), 0);
   }
   addEventListener(type: string, cb: (e: MessageEvent) => void) {

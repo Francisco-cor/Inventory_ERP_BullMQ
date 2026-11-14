@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useSse } from "./useSse.js";
 import type { ReactNode } from "react";
@@ -25,5 +25,31 @@ describe("useSse", () => {
     expect(result.current.events).toEqual([]);
     result.current.clear();
     expect(result.current.events).toEqual([]);
+  });
+
+  it("deduplicates replayed events by eventId", async () => {
+    const { result } = renderHook(() => useSse({ sseUrl: "/api/dedupe" }), { wrapper });
+    await waitFor(() => expect(result.current.connected).toBe(true));
+
+    const sources = (
+      globalThis as unknown as {
+        __eventSources: Array<{ dispatch: (t: string, d: unknown) => void }>;
+      }
+    ).__eventSources;
+    const source = sources[sources.length - 1];
+    const entry = {
+      eventId: "evt-dedupe-1",
+      eventName: "orden.creada",
+      source: "svc-ordenes",
+      timestamp: new Date().toISOString(),
+      payload: { orden: { id: "11111111-1111-4111-8111-111111111111" } },
+    };
+
+    act(() => {
+      source?.dispatch("event", entry);
+      source?.dispatch("event", entry);
+    });
+
+    await waitFor(() => expect(result.current.events).toHaveLength(1));
   });
 });
