@@ -10,5 +10,10 @@ coverage/
 # Planes internos / roadmaps no versionados
 PLAN_IMPLEMENTACION.md
 ROADMAP.md
+SONDEO_INVENTORY_ERP_BULLMQ.md
 .plan/
 .roadmap/
+
+# Artefactos generados localmente por scripts
+backups/
+openapi/
