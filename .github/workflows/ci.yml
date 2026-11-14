@@ -19,6 +19,7 @@ concurrency:
 env:
   NODE_VERSION: "22"
   ADMIN_API_KEY: ci-test-key-7f4a2e8c1d9b6a3f0e5c8b2d4a6f1e9c
+  JWT_SECRET: ci-jwt-secret-0123456789abcdef0123456789
 
 jobs:
   lint:
@@ -149,7 +150,12 @@ jobs:
           docker compose -f docker-compose.yml -f docker-compose.observability.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.external-secrets.yml config --quiet
       - name: Validate nginx config
-        run: docker run --rm -v "$PWD/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" nginx:1.27-alpine nginx -t
+        run: |
+          bash scripts/gen-dev-certs.sh
+          docker run --rm \
+            -v "$PWD/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
+            -v "$PWD/nginx/certs:/etc/nginx/certs:ro" \
+            nginx:1.27-alpine nginx -t
       - name: Validate Prometheus config and rules
         run: |
           docker run --rm -v "$PWD/observability/prometheus:/etc/prometheus:ro" \
@@ -209,13 +215,16 @@ jobs:
           curl -f http://localhost/health/stock
           curl -f http://localhost/health/obs
           curl -f http://localhost/health
-          curl -f http://localhost:3001/metrics -o /tmp/service-metrics.txt
+          docker compose exec -T svc-productos wget -qO- http://127.0.0.1:3001/metrics > /tmp/service-metrics.txt
           head -20 /tmp/service-metrics.txt
+      - name: Export local CA
+        run: bash scripts/export-dev-ca.sh
       - name: Run E2E tests
         working-directory: tests/e2e
         env:
-          ERP_BASE_URL: http://localhost:80
+          ERP_BASE_URL: https://localhost
           ERP_API_KEY: ${{ env.ADMIN_API_KEY }}
+          ERP_CA_CERT: ../../nginx/certs/ca.crt
         run: npm run test:e2e
       - name: Print service logs on failure
         if: failure()
@@ -282,11 +291,11 @@ jobs:
         run: >-
           k6 run tests/load/order-flow.js
           --stage 15s:5 --stage 1m:10 --stage 15s:0
-          --env ERP_BASE_URL=http://localhost:80 --env ERP_API_KEY="${ADMIN_API_KEY}"
+          --env ERP_BASE_URL=https://localhost --env ERP_API_KEY="${ADMIN_API_KEY}"
       - name: Run k6 stock-contention (CI profile, 5 VUs)
         run: >-
           k6 run --vus 5 --duration 30s tests/load/stock-contention.js
-          --env ERP_BASE_URL=http://localhost:80 --env ERP_API_KEY="${ADMIN_API_KEY}"
+          --env ERP_BASE_URL=https://localhost --env ERP_API_KEY="${ADMIN_API_KEY}"
 
   audit:
     name: Dependency Audit (critical)

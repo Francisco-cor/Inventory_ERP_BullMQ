@@ -1,6 +1,6 @@
 # ADR #005 — Seguridad por capas (edge → app → data)
 
-**Estado:** Aceptado
+**Estado:** Aceptado (ampliado por ADR 012: lecturas autenticadas, sesión de dashboard y TLS)
 **Fecha:** 2026-09-01
 **Autores:** Equipo ERP
 **Fase:** 2 — Seguridad

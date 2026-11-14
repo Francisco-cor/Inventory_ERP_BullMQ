@@ -127,18 +127,23 @@ A BullMQ repeating job in `svc-obs` checks every 30s for orders in `pending` sta
 
 ## Services
 
-| Service       | Port | Responsibility                              |
-| ------------- | ---- | ------------------------------------------- |
-| svc-productos | 3001 | Product catalog, emit `producto.*`          |
-| svc-ordenes   | 3002 | Order state (state machine), emit `orden.*` |
-| svc-stock     | 3003 | Stock, reservations, alerts, emit `stock.*` |
-| svc-obs       | 3004 | Event log, SSE stream, SLA monitor          |
-| dashboard     | 3000 | Real-time observability UI                  |
-| nginx         | 80   | Reverse proxy, header correlation           |
+| Service       | Port   | Responsibility                              |
+| ------------- | ------ | ------------------------------------------- |
+| svc-productos | 3001   | Product catalog, emit `producto.*`          |
+| svc-ordenes   | 3002   | Order state (state machine), emit `orden.*` |
+| svc-stock     | 3003   | Stock, reservations, alerts, emit `stock.*` |
+| svc-obs       | 3004   | Event log, SSE stream, SLA monitor          |
+| svc-auth      | 3005   | Dashboard login/logout, HTTP-only session   |
+| dashboard     | 3000   | Real-time observability UI (internal)       |
+| nginx         | 80/443 | Reverse proxy, TLS, header correlation      |
 
 ### Key API Endpoints
 
 ```text
+POST   /api/v1/auth/login                        → session cookie (httpOnly + CSRF)
+POST   /api/v1/auth/logout                       → clear session
+GET    /api/v1/auth/session                      → current dashboard session
+
 POST   /api/v1/productos                         → create product
 GET    /api/v1/productos                         → list products
 PATCH  /api/v1/productos/:id                     → update product
@@ -165,17 +170,34 @@ GET    /admin/obs/dlq                            → svc-obs dead-letter queue
 GET    /admin/<servicio>/outbox-dlq              → durable outbox delivery DLQ
 POST   /admin/<servicio>/outbox-dlq/:id/retry    → replay one outbox delivery
 
-GET    /productos/docs                           → Swagger UI (X-Api-Key admin)
-GET    /ordenes/docs                             → Swagger UI (X-Api-Key admin)
-GET    /stock/docs                               → Swagger UI (X-Api-Key admin)
+GET    /productos/docs                           → Swagger UI (session or X-Api-Key admin)
+GET    /ordenes/docs                             → Swagger UI (session or X-Api-Key admin)
+GET    /stock/docs                               → Swagger UI (session or X-Api-Key admin)
 
-GET    http://localhost:3001/metrics             → Prometheus metrics (per service, no auth)
+GET    http://svc-productos:3001/metrics          → internal Prometheus metrics (no auth, no host port)
 GET    /health                                   → aggregated health (nginx → svc-obs /health/aggregate)
 GET    /health/productos|ordenes|stock|obs       → health of one service
 GET    /health/ready                             → readiness (K8s)
 GET    /health/live                              → liveness (K8s)
 GET    /health/nginx                             → nginx own health
 ```
+
+---
+
+## Authentication & TLS
+
+- **Dashboard**: `POST /api/v1/auth/login` validates `AUTH_USERS` (scrypt) and sets
+  `erp_session` (httpOnly, SameSite=Strict, Secure) plus `erp_csrf`. Mutations
+  authenticated by cookie must send `X-CSRF-Token` (double submit).
+- **Machine-to-machine**: `X-Api-Key` with a registry in `API_KEYS`
+  (`kid` + `scopes: read|write|admin`). Two keys can coexist during rotation;
+  `ADMIN_API_KEY` remains as a full-scope legacy key. A read-only key can no
+  longer reach `/admin/*` — there is no implicit admin.
+- **Reads and SSE** require the same credentials as writes (role `lector` is
+  enough). Swagger UI and Bull Board require `admin`.
+- **TLS**: nginx terminates TLS on 443 with HSTS, redirects 80→443, and keeps
+  `/health*` on 80 for probes. Cookies are `Secure` in production.
+- Internal Postgres/Redis TLS is **not** part of this increment (see ADR 012).
 
 ---
 
@@ -235,22 +257,45 @@ npm run dev
 make dev-watch
 ```
 
-Override `docker-compose.dev.yml` monta `services/*/src` y `packages/*` para HMR. Dashboard en Vite HMR en `http://localhost:3000`. Ver `docs/adr/004-tooling-dx.md` y `docs/runbook.md`.
+Override `docker-compose.dev.yml` monta `services/*/src` y `packages/*` para HMR. Dashboard en Vite HMR en `http://localhost:3000`. Para entrar al dashboard genere `AUTH_USERS` (ver arriba; en dev `SESSION_COOKIE_SECURE=false` y hay una `ADMIN_API_KEY` de desarrollo). Ver `docs/adr/004-tooling-dx.md` y `docs/runbook.md`.
 
 ### Production
 
 ```bash
-# La configuración de producción valida ADMIN_API_KEY al arrancar.
+# Producción: JWT_SECRET firma las sesiones y AUTH_USERS habilita el login.
 export ADMIN_API_KEY="$(openssl rand -hex 32)"
+export JWT_SECRET="$(openssl rand -hex 32)"
+export AUTH_USERS='[{"username":"admin","role":"admin","passwordHash":"<hash>"}]'
 docker compose up --build -d
 # o
 make up
 ```
 
+Genere `passwordHash` sin poner el password en claro en el entorno:
+
+```bash
+npm run build:packages
+node scripts/hash-password.mjs 'una-password-larga'
+```
+
+TLS: el stack local genera una CA y un certificado autofirmado con el servicio
+`certgen` (volumen `nginx-certs`). nginx escucha en 443, redirige 80→443 y envía
+HSTS; `/health*` sigue disponible en 80 para probes. Para confiar en la CA local:
+
+```bash
+bash scripts/export-dev-ca.sh
+export NODE_EXTRA_CA_CERTS="$PWD/nginx/certs/ca.crt"   # E2E y curl
+# o abra https://localhost y acepte la CA una vez
+```
+
+En producción no use `certgen`: monte certificados reales en
+`/etc/nginx/certs/server.crt` y `server.key`, o use un terminador TLS externo y
+quite el listener 443 del Compose.
+
 Para staging/producción usa el overlay de secretos externos. Debes materializar previamente
 los secretos Docker con los nombres indicados en `docker-compose.external-secrets.yml`; las
-aplicaciones aceptan `DATABASE_URL_FILE`, `ADMIN_API_KEY_FILE`, `JWT_SECRET_FILE` y
-`REDIS_PASSWORD_FILE` y nunca
+aplicaciones aceptan `DATABASE_URL_FILE`, `ADMIN_API_KEY_FILE`, `API_KEYS_FILE`,
+`JWT_SECRET_FILE`, `AUTH_USERS_FILE` y `REDIS_PASSWORD_FILE` y nunca
 necesitan copiar esos valores a la definición de Compose:
 
 ```bash
@@ -279,20 +324,21 @@ Redis; TLS de Redis queda a cargo del proveedor de infraestructura. Para Grafana
 `GF_SECURITY_ADMIN_PASSWORD__FILE` desde un secreto externo. En el stack base de demo Grafana
 **no** arranca sin `GRAFANA_ADMIN_PASSWORD` (no hay `admin/admin` por defecto).
 
-Sin `ADMIN_API_KEY`, los servicios fallan fast-closed en producción. Para desarrollo
-local, `docker compose` usa `NODE_ENV=production` en el stack base, así que conviene
-exportar una clave también; los endpoints de escritura y `/admin/*` la requieren.
+Sin `ADMIN_API_KEY` (o `API_KEYS`) y sin `JWT_SECRET`, los servicios fallan
+fast-closed en producción. Las lecturas, SSE y `/admin/*` también requieren
+credenciales: sesión de dashboard, Bearer JWT o `X-Api-Key` con el scope/rol
+adecuado. `GET /metrics` queda abierto solo en la red interna para el scraper.
 
 This starts: 4 Postgres instances, Redis, 4 Node.js services, nginx, and the React dashboard.
 
 ```bash
 # Verify health
-curl http://localhost/health                # agregado (svc-obs fan-out)
-curl http://localhost/health/productos
-curl http://localhost/health/ordenes
-curl http://localhost/health/stock
-curl http://localhost/health/obs
-curl http://localhost:3001/metrics | head -20  # Prometheus
+curl -k https://localhost/health                # agregado (svc-obs fan-out)
+curl -k https://localhost/health/productos
+curl -k https://localhost/health/ordenes
+curl -k https://localhost/health/stock
+curl -k https://localhost/health/obs
+docker compose exec -T svc-productos wget -qO- http://127.0.0.1:3001/metrics | head -20
 
 # Observabilidad (Fase 6). Grafana exige password: no hay admin/admin por defecto.
 export GRAFANA_ADMIN_PASSWORD="$(openssl rand -base64 24)"
@@ -303,13 +349,13 @@ open http://127.0.0.1:9093   # Alertmanager
 open http://127.0.0.1:3100/ready  # Loki
 open http://127.0.0.1:3200/status # Tempo
 
-# View the dashboard
-open http://localhost:3000
+# View the dashboard (TLS + login)
+open https://localhost
 
 # Swagger docs are restricted to admin credentials
-curl -H "X-Api-Key: $ADMIN_API_KEY" http://localhost/productos/docs/json
-curl -H "X-Api-Key: $ADMIN_API_KEY" http://localhost/ordenes/docs/json
-curl -H "X-Api-Key: $ADMIN_API_KEY" http://localhost/stock/docs/json
+curl -k -H "X-Api-Key: $ADMIN_API_KEY" https://localhost/productos/docs/json
+curl -k -H "X-Api-Key: $ADMIN_API_KEY" https://localhost/ordenes/docs/json
+curl -k -H "X-Api-Key: $ADMIN_API_KEY" https://localhost/stock/docs/json
 
 # Seeds determinísticos (Fase 1)
 make seed

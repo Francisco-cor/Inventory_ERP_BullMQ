@@ -597,9 +597,13 @@ Ver `services/svc-obs/src/routes/health-aggregate.ts` y `nginx/nginx.conf` (bloq
 ### Chaos manual (F5.6)
 
 ```bash
-# Mata svc-stock 8s mid-saga, verifica compensación
-./tests/chaos/kill-stock.sh
-# o make chaos
+# Mata svc-stock 8s mid-saga, verifica compensación.
+# JWT_SECRET es obligatorio: el script recrea svc-stock y los servicios validan
+# el entorno al arrancar (fail-closed).
+export ADMIN_API_KEY=... JWT_SECRET=...
+ERP_BASE_URL=https://localhost ERP_CA_CERT=nginx/certs/ca.crt \
+  ./tests/chaos/kill-stock.sh
+# o make chaos (con ADMIN_API_KEY y JWT_SECRET exportados)
 make chaos
 # Debe terminar con ✓ PASS y orden en estado confirmada o cancelada (nunca pending)
 ```
@@ -729,3 +733,90 @@ curl -s http://127.0.0.1:9093/api/v2/alerts | jq .
 ```
 
 Ver `docs/slo.md` y `docs/adr/009-observabilidad.md` y `.env.example` (`OTEL_*`).
+
+## 14. Autenticación, sesiones y TLS
+
+### Modelo
+
+| Superficie                       | Credencial                       | Rol mínimo |
+| -------------------------------- | -------------------------------- | ---------- |
+| Dashboard (`https://localhost/`) | cookie `erp_session` + CSRF      | lector     |
+| API lecturas y SSE               | cookie, Bearer JWT o `X-Api-Key` | lector     |
+| API escrituras                   | cookie, Bearer JWT o `X-Api-Key` | operador   |
+| `/admin/*`, Swagger, Bull Board  | cookie, Bearer JWT o `X-Api-Key` | admin      |
+| `/metrics`                       | ninguna (solo red interna)       | —          |
+
+`GET /health*` sigue en HTTP:80 para probes; el resto de HTTP:80 responde 308 a HTTPS.
+
+### Crear o rotar usuarios del dashboard
+
+```bash
+npm run build:packages
+node scripts/hash-password.mjs 'password-larga'
+# Pegar el hash en AUTH_USERS (o AUTH_USERS_FILE) y recrear svc-auth:
+docker compose up -d --no-deps --force-recreate svc-auth
+```
+
+Si `AUTH_USERS` queda vacío, `svc-auth` arranca pero `POST /api/v1/auth/login`
+responde 503. Los intentos están limitados a 5/minuto por IP.
+
+### Rotar API keys sin downtime
+
+1. Agregue la clave nueva a `API_KEYS` con un `kid` nuevo y el mismo/lower scope.
+2. Recreate los servicios (`docker compose up -d`).
+3. Migre los clientes a la clave nueva.
+4. Elimine la entrada vieja de `API_KEYS` y vuelva a recrear.
+
+Use `scopes: ["read"]` para integraciones de solo lectura. `ADMIN_API_KEY` sigue
+siendo una clave legacy con todos los scopes; no la use para nuevos clientes.
+
+### Diagnosticar 401/403
+
+```bash
+# 401: falta credencial, cookie expirada o JWT mal firmado.
+curl -k -i https://localhost/api/v1/productos
+# 403 en mutación con cookie: falta X-CSRF-Token (lea la cookie erp_csrf).
+# 403 en /admin: la API key no tiene scope/role admin.
+curl -k -H "X-Api-Key: $ADMIN_API_KEY" https://localhost/admin/productos/dlq
+```
+
+Si cambió `JWT_SECRET`, todas las sesiones existentes quedan inválidas por diseño.
+
+### Certificados
+
+El servicio `certgen` genera CA + certificado autofirmado en el volumen
+`nginx-certs` (SAN `localhost`, `nginx`, `127.0.0.1`). Para confiar en la CA:
+
+```bash
+bash scripts/export-dev-ca.sh
+export NODE_EXTRA_CA_CERTS="$PWD/nginx/certs/ca.crt"
+```
+
+Regenerar (p. ej. tras cambiar el SAN):
+
+```bash
+docker compose down
+docker volume rm inventory-erp_nginx-certs
+docker compose up -d certgen nginx
+bash scripts/export-dev-ca.sh
+```
+
+En producción monte `server.crt`/`server.key` reales en `/etc/nginx/certs` y
+retire el servicio `certgen`. Verifique con:
+
+```bash
+curl -k -I https://localhost/ | grep -i strict-transport-security
+openssl s_client -connect localhost:443 -servername localhost </dev/null 2>/dev/null | openssl x509 -noout -dates
+```
+
+### E2E y chaos
+
+```bash
+ADMIN_API_KEY=... JWT_SECRET=... docker compose up --build -d
+bash scripts/export-dev-ca.sh
+ERP_BASE_URL=https://localhost ERP_API_KEY=... JWT_SECRET=... npm --prefix tests/e2e run test:e2e
+ERP_BASE_URL=https://localhost ERP_API_KEY=... JWT_SECRET=... bash tests/chaos/kill-stock.sh
+```
+
+Los scripts aceptan `ERP_CA_CERT`; si no existe la CA, usan `--insecure`/TLS sin
+verificación solo para el entorno local.
