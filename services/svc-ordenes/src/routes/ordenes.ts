@@ -24,6 +24,7 @@ export async function ordenesRoutes(app: FastifyInstance) {
   app.get(
     "/",
     {
+      preHandler: [requireAuth],
       schema: {
         tags: ["ordenes"],
         summary: "Listar órdenes",
@@ -93,6 +94,7 @@ export async function ordenesRoutes(app: FastifyInstance) {
   app.get(
     "/:id",
     {
+      preHandler: [requireAuth],
       schema: {
         tags: ["ordenes"],
         summary: "Obtener una orden por ID",

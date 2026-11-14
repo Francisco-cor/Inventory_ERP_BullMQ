@@ -11,6 +11,7 @@ export async function productosRoutes(app: FastifyInstance) {
   app.get(
     "/",
     {
+      preHandler: [requireAuth],
       schema: {
         tags: ["productos"],
         summary: "Listar todos los productos activos",
@@ -59,6 +60,7 @@ export async function productosRoutes(app: FastifyInstance) {
   app.get(
     "/:id",
     {
+      preHandler: [requireAuth],
       schema: {
         tags: ["productos"],
         summary: "Obtener un producto por ID",

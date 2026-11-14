@@ -7,6 +7,7 @@ export async function alertasRoutes(app: FastifyInstance) {
   app.get(
     "/",
     {
+      preHandler: [requireAuth],
       schema: {
         tags: ["alertas"],
         summary: "Listar alertas de stock bajo",

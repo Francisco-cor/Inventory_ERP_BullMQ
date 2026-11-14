@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { pool } from "../db/pool.js";
 import { addClient, clientCount, removeClient } from "../sse/broker.js";
 import { config } from "../config.js";
+import { requireAuth } from "../plugins/auth.js";
 
 function parsePositiveInt(value: string | undefined, fallback: number, max: number): number | null {
   const parsed = Number(value ?? fallback);
@@ -11,7 +12,7 @@ function parsePositiveInt(value: string | undefined, fallback: number, max: numb
 
 export async function obsRoutes(app: FastifyInstance): Promise<void> {
   // ── SSE stream ─────────────────────────────────────────────────────────────
-  app.get("/events/stream", async (req, reply) => {
+  app.get("/events/stream", { preHandler: requireAuth }, async (req, reply) => {
     if (clientCount() >= config.SSE_MAX_CLIENTS) {
       return reply.status(503).send({
         error: "SseCapacityExceeded",
@@ -83,6 +84,7 @@ export async function obsRoutes(app: FastifyInstance): Promise<void> {
   }>(
     "/events",
     {
+      preHandler: requireAuth,
       schema: {
         querystring: {
           type: "object",
@@ -169,7 +171,7 @@ export async function obsRoutes(app: FastifyInstance): Promise<void> {
   );
 
   // ── SLA alerts ─────────────────────────────────────────────────────────────
-  app.get("/sla/alerts", async (_req, reply) => {
+  app.get("/sla/alerts", { preHandler: requireAuth }, async (_req, reply) => {
     const { rows } = await pool.query(
       `SELECT orden_id, creada_en,
               EXTRACT(EPOCH FROM (NOW() - creada_en))::int AS segundos_pendiente,
@@ -190,7 +192,7 @@ export async function obsRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // ── Order SLA history ─────────────────────────────────────────────────────
-  app.get("/sla/ordenes", async (_req, reply) => {
+  app.get("/sla/ordenes", { preHandler: requireAuth }, async (_req, reply) => {
     const { rows } = await pool.query(
       `SELECT orden_id, creada_en, resuelta_en, estado_sla,
               CASE WHEN resuelta_en IS NOT NULL

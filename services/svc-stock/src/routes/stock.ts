@@ -54,6 +54,7 @@ export async function stockRoutes(app: FastifyInstance) {
   app.get(
     "/",
     {
+      preHandler: [requireAuth],
       schema: {
         tags: ["stock"],
         summary: "Listar stock de todos los productos",
@@ -99,6 +100,7 @@ export async function stockRoutes(app: FastifyInstance) {
   app.get(
     "/:productoId",
     {
+      preHandler: [requireAuth],
       schema: {
         tags: ["stock"],
         summary: "Consultar stock de un producto",

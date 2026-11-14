@@ -1,0 +1,25 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "outDir": "./dist",
+    "paths": {
+      "@erp/env": ["../../packages/env/src/index.ts"],
+      "@erp/auth": ["../../packages/auth/src/index.ts"],
+      "@erp/logger": ["../../packages/logger/src/index.ts"]
+    }
+  },
+  "include": ["src"],
+  "exclude": ["node_modules", "dist", "src/**/*.spec.ts", "test/**"],
+  "references": [
+    {
+      "path": "../../packages/env"
+    },
+    {
+      "path": "../../packages/auth"
+    },
+    {
+      "path": "../../packages/logger"
+    }
+  ]
+}
