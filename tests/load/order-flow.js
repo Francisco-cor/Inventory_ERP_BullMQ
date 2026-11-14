@@ -8,6 +8,8 @@ const sseDelivery = new Trend("sse_delivery_seconds", true);
 const failedOrders = new Counter("failed_orders");
 
 export const options = {
+  // Compose local usa un certificado autofirmado; en CI/prod pase la CA real.
+  insecureSkipTLSVerify: true,
   stages: [
     { duration: "30s", target: 10 },
     { duration: "2m", target: 50 },
@@ -22,7 +24,7 @@ export const options = {
 };
 
 // Producto fijo para load (asume seed:large ya corrido o stock suficiente)
-const BASE = __ENV.ERP_BASE_URL || "http://localhost:80";
+const BASE = __ENV.ERP_BASE_URL || "https://localhost";
 const API_KEY = __ENV.ERP_API_KEY || "";
 const PRODUCTO_ID = __ENV.PRODUCTO_ID || "11111111-1111-4111-8111-111111111001";
 const SKU = __ENV.SKU || "SKU-SEED-001";
@@ -31,7 +33,9 @@ const PRECIO_UNITARIO = Number(__ENV.PRECIO_UNITARIO || 89.99);
 function pollOrder(ordenId, maxMs = 15000) {
   const deadline = Date.now() + maxMs;
   while (Date.now() < deadline) {
-    const res = http.get(`${BASE}/api/v1/ordenes/${ordenId}`);
+    const res = http.get(`${BASE}/api/v1/ordenes/${ordenId}`, {
+      headers: { "X-Api-Key": API_KEY },
+    });
     if (res.status === 200) {
       const body = JSON.parse(res.body);
       const estado = body.data?.estado ?? body.estado;

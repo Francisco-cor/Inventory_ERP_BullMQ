@@ -95,7 +95,7 @@ chaos-scale: ## Verifica escalado horizontal y health de svc-obs (2 réplicas)
 	@echo "Escalando svc-obs a 2 réplicas..."
 	ADMIN_API_KEY="$(ERP_API_KEY)" docker compose up -d --scale svc-obs=2
 	@for i in $$(seq 1 30); do \
-		if curl -fsS http://localhost/health | jq -e '.status == "ok" and .services["svc-obs"].sseAdapter == "redis"' >/dev/null; then exit 0; fi; \
+		if curl -kfsS https://localhost/health | jq -e '.status == "ok" and .services["svc-obs"].sseAdapter == "redis"' >/dev/null; then exit 0; fi; \
 		if [ "$$i" -eq 30 ]; then echo "Health agregado no llegó a OK"; exit 1; fi; \
 		sleep 2; \
 	done

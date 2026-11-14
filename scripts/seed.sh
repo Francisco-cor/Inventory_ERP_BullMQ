@@ -16,5 +16,5 @@ DATABASE_URL="${ORDENES_DATABASE_URL:-postgres://ordenes_user:ordenes_pass@127.0
   npm run seed --workspace=@erp/svc-ordenes
 
 echo "[seed] Completado. Verifica:"
-echo "  curl http://localhost/api/v1/productos | jq"
-echo "  curl http://localhost/api/v1/stock/11111111-1111-4111-8111-111111111001 | jq"
+echo "  curl -k https://localhost/api/v1/productos -H \"X-Api-Key: \$ADMIN_API_KEY\" | jq"
+echo "  curl -k https://localhost/api/v1/stock/11111111-1111-4111-8111-111111111001 -H \"X-Api-Key: \$ADMIN_API_KEY\" | jq"

@@ -6,13 +6,25 @@ set -e
 # Uso: ./tests/chaos/kill-stock.sh
 # Criterio: orden con stock insuficiente debe compensar a cancelled aunque svc-stock haya caído 5s mid-proceso
 
-API="http://localhost"
-API="${ERP_BASE_URL:-$API}"
+API="${ERP_BASE_URL:-https://localhost}"
 API_KEY="${ERP_API_KEY:-${ADMIN_API_KEY:-}}"
-# `docker compose up` re-interpolates the compose file; export the key under
-# the variable name Compose expects or the restarted service fails fail-closed.
+# Verify the local certgen CA when available; otherwise fall back to -k for the
+# self-signed local endpoint. Production E2E must set ERP_CA_CERT.
+CA="${ERP_CA_CERT:-nginx/certs/ca.crt}"
+CURL_BIN="$(command -v curl)"
+curl_api() {
+  if [ -f "$CA" ]; then
+    "$CURL_BIN" --cacert "$CA" "$@"
+  else
+    "$CURL_BIN" --insecure "$@"
+  fi
+}
+# `docker compose up` re-interpolates the compose file; export the secrets under
+# the variable names Compose expects or the restarted service fails fail-closed.
 ADMIN_API_KEY="${ADMIN_API_KEY:-$API_KEY}"
+JWT_SECRET="${JWT_SECRET:-}"
 export ADMIN_API_KEY
+export JWT_SECRET
 PRODUCTO_ID="${PRODUCTO_ID:-}"
 if [ -n "${SKU:-}" ]; then
   SKU="$SKU"
@@ -29,17 +41,21 @@ if [ -z "$API_KEY" ]; then
   echo "[chaos] ERP_API_KEY o ADMIN_API_KEY es obligatorio"
   exit 1
 fi
+if [ -z "$JWT_SECRET" ]; then
+  echo "[chaos] JWT_SECRET es obligatorio (los servicios fallan cerrados al recrearse)"
+  exit 1
+fi
 
 echo "[chaos] Verificando stack..."
 for svc in productos ordenes stock obs; do
-  code=$(curl -s -o /dev/null -w "%{http_code}" "$API/health/$svc" || echo "000")
+  code=$(curl_api -s -o /dev/null -w "%{http_code}" "$API/health/$svc" || echo "000")
   if [ "$code" != "200" ]; then echo "  ✗ svc-$svc health $code (esperado 200)"; exit 1; fi
   echo "  ✓ svc-$svc ok"
 done
 
 if [ -z "$PRODUCTO_ID" ]; then
   echo "[chaos] Creando producto temporal $SKU..."
-  PRODUCTO_RESP=$(curl -sS -X POST "$API/api/v1/productos" \
+  PRODUCTO_RESP=$(curl_api -sS -X POST "$API/api/v1/productos" \
     -H "Content-Type: application/json" \
     -H "X-Api-Key: $API_KEY" \
     -d "{\"sku\":\"$SKU\",\"nombre\":\"Producto Chaos\",\"precio\":$SEED_PRICE,\"unidad\":\"pza\"}")
@@ -54,7 +70,7 @@ if [ -z "$PRODUCTO_ID" ]; then
   echo "[chaos] Esperando fila de stock..."
   STOCK_READY="false"
   for i in $(seq 1 30); do
-    if curl -s -f "$API/api/v1/stock/$PRODUCTO_ID" >/dev/null 2>&1; then
+    if curl_api -s -f -H "X-Api-Key: $API_KEY" "$API/api/v1/stock/$PRODUCTO_ID" >/dev/null 2>&1; then
       STOCK_READY="true"
       break
     fi
@@ -66,7 +82,7 @@ if [ -z "$PRODUCTO_ID" ]; then
     exit 1
   fi
 
-  curl -sS -X POST "$API/api/v1/stock/$PRODUCTO_ID/ajustar" \
+  curl_api -sS -X POST "$API/api/v1/stock/$PRODUCTO_ID/ajustar" \
     -H "Content-Type: application/json" \
     -H "X-Api-Key: $API_KEY" \
     -d '{"delta":2,"motivo":"Chaos test setup"}' >"$STOCK_RESPONSE_FILE"
@@ -80,7 +96,7 @@ fi
 echo "[chaos] Creando orden con stock suficiente (2x $SKU)..."
 ORDEN_RESP=""
 for i in $(seq 1 15); do
-  RESPONSE_WITH_STATUS=$(curl -sS -w '\n%{http_code}' -X POST "$API/api/v1/ordenes" \
+  RESPONSE_WITH_STATUS=$(curl_api -sS -w '\n%{http_code}' -X POST "$API/api/v1/ordenes" \
     -H "Content-Type: application/json" \
     -H "X-Api-Key: $API_KEY" \
     -d "{\"lineas\":[{\"productoId\":\"$PRODUCTO_ID\",\"sku\":\"$SKU\",\"cantidad\":2,\"precioUnitario\":$SEED_PRICE}]}")
@@ -108,13 +124,13 @@ echo "[chaos] Matando svc-stock por 8s (simula caída mid-saga)..."
 docker compose kill svc-stock || docker kill svc-stock 2>/dev/null || true
 sleep 2
 # Verifica que nginx aún responde /health (degraded esperado, no 502)
-curl -s "$API/health" | jq . | head -20 || true
+curl_api -s "$API/health" | jq . | head -20 || true
 sleep 6
 echo "[chaos] Levantando svc-stock..."
-docker compose up -d svc-stock
+docker compose up -d --no-deps svc-stock
 echo "[chaos] Esperando svc-stock healthy (60s)..."
 for i in $(seq 1 30); do
-  if curl -s -f "$API/health/stock" >/dev/null 2>&1; then echo "  ✓ svc-stock healthy"; break; fi
+  if curl_api -s -f "$API/health/stock" >/dev/null 2>&1; then echo "  ✓ svc-stock healthy"; break; fi
   echo "  ... esperando ($i/30)"
   sleep 2
 done
@@ -124,7 +140,7 @@ done
 echo "[chaos] Polling orden $ORDEN_ID hasta estado final (60s)..."
 FINAL="pending"
 for i in $(seq 1 30); do
-  RESP=$(curl -s "$API/api/v1/ordenes/$ORDEN_ID" || echo "{}")
+  RESP=$(curl_api -s -H "X-Api-Key: $API_KEY" "$API/api/v1/ordenes/$ORDEN_ID" || echo "{}")
   ESTADO=$(echo "$RESP" | jq -r '.data.estado // .estado // "unknown"')
   echo "  [$i] estado=$ESTADO"
   if [ "$ESTADO" = "confirmada" ] || [ "$ESTADO" = "confirmed" ]; then FINAL="$ESTADO"; break; fi
@@ -134,7 +150,7 @@ done
 
 # Verificación de observabilidad: el orden debe haber aparecido en event_log
 echo "[chaos] Verificando event_log en svc-obs..."
-EVENT_COUNT=$(curl -sS -H "X-Api-Key: $API_KEY" \
+EVENT_COUNT=$(curl_api -sS -H "X-Api-Key: $API_KEY" \
   "$API/api/v1/obs/events?eventName=orden.creada" \
   | jq --arg orden_id "$ORDEN_ID" '[.data[] | select(.payload.orden.id == $orden_id)] | length')
 echo "  eventos orden.creada para la orden: $EVENT_COUNT"

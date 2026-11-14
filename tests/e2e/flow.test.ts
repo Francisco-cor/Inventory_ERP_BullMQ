@@ -14,11 +14,37 @@
  */
 
 import http from "node:http";
+import https from "node:https";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import supertest from "supertest";
 
-const BASE = process.env.ERP_BASE_URL ?? "http://localhost:80";
+const BASE = process.env.ERP_BASE_URL ?? "https://localhost";
 const API_KEY = process.env.ERP_API_KEY ?? "";
-const api = supertest(BASE);
+// `supertest.agent` permite fijar la CA una vez; las peticiones sueltas de
+// supertest envían `ca: undefined` y pisarían el https.globalAgent.
+const api = supertest.agent(BASE);
+
+// El Compose local usa una CA propia (certgen). Si ERP_CA_CERT apunta a ella,
+// se verifica TLS de verdad; si no existe, el E2E local acepta el certificado
+// autofirmado con un warning explícito.
+const CA_PATH = resolve(process.cwd(), process.env.ERP_CA_CERT ?? "../../nginx/certs/ca.crt");
+let CA: Buffer | undefined;
+if (BASE.startsWith("https")) {
+  if (existsSync(CA_PATH)) {
+    CA = readFileSync(CA_PATH);
+    api.ca(CA);
+    // El stream SSE usa https.get directamente; comparte la misma CA.
+    https.globalAgent.options.ca = CA;
+  } else {
+    api.disableTLSCerts();
+    console.warn(`[e2e] CA no encontrada en ${CA_PATH}; TLS sin verificación (solo local)`);
+  }
+}
+
+function apiGet(path: string) {
+  return api.get(path).set("X-Api-Key", API_KEY);
+}
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -41,7 +67,7 @@ interface ObsEvent {
 }
 
 async function fetchEvents(eventName: string): Promise<ObsEvent[]> {
-  const res = await api.get("/api/v1/obs/events").query({ eventName, pageSize: 100 }).expect(200);
+  const res = await apiGet("/api/v1/obs/events").query({ eventName, pageSize: 100 }).expect(200);
   return res.body.data as ObsEvent[];
 }
 
@@ -99,46 +125,51 @@ function waitForSseEvent(
       timeoutMs
     );
 
-    const req = http.get(url, { headers: { Accept: "text/event-stream" } }, (res) => {
-      let buf = "";
-      let currentEvent = "message";
-      let currentData = "";
+    const client = url.startsWith("https:") ? https : http;
+    const req = client.get(
+      url,
+      { headers: { Accept: "text/event-stream", "X-Api-Key": API_KEY } },
+      (res) => {
+        let buf = "";
+        let currentEvent = "message";
+        let currentData = "";
 
-      res.on("data", (chunk: Buffer) => {
-        buf += chunk.toString();
-        const lines = buf.split("\n");
-        buf = lines.pop() ?? "";
-        for (const line of lines) {
-          if (line.startsWith("event:")) {
-            currentEvent = line.slice(6).trim();
-          } else if (line.startsWith("data:")) {
-            currentData = line.slice(5).trim();
-          } else if (line === "" && currentData) {
-            try {
-              const parsed = JSON.parse(currentData);
-              if (predicate(currentEvent, parsed)) {
-                settle(() => {
-                  clearTimeout(timer);
-                  req.destroy();
-                  resolve(parsed);
-                });
+        res.on("data", (chunk: Buffer) => {
+          buf += chunk.toString();
+          const lines = buf.split("\n");
+          buf = lines.pop() ?? "";
+          for (const line of lines) {
+            if (line.startsWith("event:")) {
+              currentEvent = line.slice(6).trim();
+            } else if (line.startsWith("data:")) {
+              currentData = line.slice(5).trim();
+            } else if (line === "" && currentData) {
+              try {
+                const parsed = JSON.parse(currentData);
+                if (predicate(currentEvent, parsed)) {
+                  settle(() => {
+                    clearTimeout(timer);
+                    req.destroy();
+                    resolve(parsed);
+                  });
+                }
+              } catch {
+                /* ignore malformed frames */
               }
-            } catch {
-              /* ignore malformed frames */
+              currentEvent = "message";
+              currentData = "";
             }
-            currentEvent = "message";
-            currentData = "";
           }
-        }
-      });
+        });
 
-      res.on("error", (err) =>
-        settle(() => {
-          clearTimeout(timer);
-          reject(err);
-        })
-      );
-    });
+        res.on("error", (err) =>
+          settle(() => {
+            clearTimeout(timer);
+            reject(err);
+          })
+        );
+      }
+    );
 
     req.on("error", (err) =>
       settle(() => {
@@ -168,7 +199,7 @@ interface StockRow {
 }
 
 async function getStock(productoId: string): Promise<StockRow> {
-  const res = await api.get(`/api/v1/stock/${productoId}`).expect(200);
+  const res = await apiGet(`/api/v1/stock/${productoId}`).expect(200);
   return res.body.data as StockRow;
 }
 
@@ -204,7 +235,7 @@ describe("ERP — full order flow", () => {
   // Poll until the row is ready, then adjust to the desired initial quantity.
   test("2. POST /api/v1/stock/:productoId/ajustar — initialize stock", async () => {
     await poll(async () => {
-      const res = await api.get(`/api/v1/stock/${productoId}`);
+      const res = await apiGet(`/api/v1/stock/${productoId}`);
       return res.status === 200 ? true : null;
     });
 
@@ -249,7 +280,7 @@ describe("ERP — full order flow", () => {
   test("4. SSE stream — orden.confirmada received for this order", async () => {
     await waitForSseEvent(SSE_URL, sseEventWith("orden.confirmada", "ordenId", ordenId), 30_000);
 
-    const res = await api.get(`/api/v1/ordenes/${ordenId}`).expect(200);
+    const res = await apiGet(`/api/v1/ordenes/${ordenId}`).expect(200);
     expect(res.body.data.estado).toBe("confirmada");
   });
 
@@ -319,7 +350,7 @@ describe("ERP — insufficient stock flow", () => {
   test("3. SSE stream — orden.cancelada received for this order", async () => {
     await waitForSseEvent(SSE_URL, sseEventWith("orden.cancelada", "ordenId", ordenId), 30_000);
 
-    const res = await api.get(`/api/v1/ordenes/${ordenId}`).expect(200);
+    const res = await apiGet(`/api/v1/ordenes/${ordenId}`).expect(200);
     expect(res.body.data.estado).toBe("cancelada");
   });
 
@@ -361,7 +392,7 @@ describe("ERP — Idempotency-Key", () => {
     productoId = res.body.data.id;
     // Wait stock row
     await poll(async () => {
-      const r = await api.get(`/api/v1/stock/${productoId}`);
+      const r = await apiGet(`/api/v1/stock/${productoId}`);
       return r.status === 200 ? true : null;
     });
     await api
@@ -396,7 +427,7 @@ describe("ERP — Idempotency-Key", () => {
     expect(r2.body.data.id).toBe(id1);
 
     // Solo debe existir una orden con ese id.
-    const list = await api.get("/api/v1/ordenes").query({ pageSize: 100 }).expect(200);
+    const list = await apiGet("/api/v1/ordenes").query({ pageSize: 100 }).expect(200);
     const matches = (list.body.data as Array<{ id: string }>).filter((orden) => orden.id === id1);
     expect(matches).toHaveLength(1);
 
@@ -414,8 +445,8 @@ describe("ERP — Idempotency-Key", () => {
 
   test("GET /health/:servicio y /health/ready responden 200", async () => {
     for (const servicio of ["productos", "ordenes", "stock", "obs"]) {
-      await api.get(`/health/${servicio}`).expect(200);
+      await apiGet(`/health/${servicio}`).expect(200);
     }
-    await api.get("/health/ready").expect(200);
+    await apiGet("/health/ready").expect(200);
   });
 });

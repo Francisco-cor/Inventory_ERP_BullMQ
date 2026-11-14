@@ -6,6 +6,8 @@ const contentionErrors = new Counter("contention_errors");
 const adjustLatency = new Trend("stock_adjust_latency_seconds", true);
 
 export const options = {
+  // Compose local usa un certificado autofirmado; en CI/prod pase la CA real.
+  insecureSkipTLSVerify: true,
   scenarios: {
     contention: {
       executor: "constant-vus",
@@ -20,7 +22,7 @@ export const options = {
   },
 };
 
-const BASE = __ENV.ERP_BASE_URL || "http://localhost:80";
+const BASE = __ENV.ERP_BASE_URL || "https://localhost";
 const API_KEY = __ENV.ERP_API_KEY || "";
 const PRODUCTO_ID = __ENV.PRODUCTO_ID || "11111111-1111-4111-8111-111111111001";
 
