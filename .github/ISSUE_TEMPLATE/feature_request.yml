@@ -1,0 +1,78 @@
+name: Feature request
+description: Propose a behavior change or a new capability
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read the limits and no-goals in README.md before opening a request. Multi-tenancy, OIDC,
+        multi-currency conversion, a Helm chart, and multiple warehouses are out of scope unless a
+        maintainer accepts a new ADR.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what blocks you today?
+      placeholder: Describe the workflow and the current limitation.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior you want. Include API shapes or configuration if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: What else did you try or consider?
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of the project does this affect?
+      options:
+        - Orders and catalog
+        - Stock and reservations
+        - Events and queues
+        - Auth and security
+        - Dashboard
+        - Deployment and Compose
+        - Documentation
+        - Tooling and tests
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: breaking
+    attributes:
+      label: Contract impact
+      description: Does this change a public API, an event payload, or an environment variable?
+      options:
+        - "No"
+        - "Yes, and I can help with the migration"
+        - "Yes, but I need guidance"
+        - "Not sure"
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Links, references, screenshots, or an ADR proposal.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched the existing issues and the documentation.
+          required: true
+        - label: I checked the limits and no-goals in README.md.
+          required: true

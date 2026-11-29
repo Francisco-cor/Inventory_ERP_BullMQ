@@ -5,7 +5,7 @@ COMPOSE_BASE := docker compose
 COMPOSE_DEV  := docker compose -f docker-compose.yml -f docker-compose.dev.yml
 COMPOSE_OBS  := docker compose -f docker-compose.yml -f docker-compose.observability.yml
 
-.PHONY: help dev dev-watch up down down-v restart logs logs-obs ps build type-check lint lint-fix format format-check test test-unit seed seed-large backup restore migrate compose-check chaos chaos-scale obs-up obs-down obs-logs clean
+.PHONY: help dev dev-watch up down down-v restart logs logs-obs ps build type-check lint lint-fix format format-check test test-unit test-all doctor demo seed seed-large backup restore migrate compose-check chaos chaos-scale obs-up obs-down obs-logs clean
 
 help: ## Muestra esta ayuda
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -60,6 +60,26 @@ test: ## Tests unitarios + contract por workspace
 
 test-unit: ## Alias de make test
 	npm run test:unit
+
+test-all: ## Full local suite: type-check, lint, format, unit, integration, dashboard
+	@test -d dashboard/node_modules || (echo "Run 'npm --prefix dashboard ci' before make test-all"; exit 1)
+	@docker info >/dev/null 2>&1 || (echo "Docker is required for the integration tests"; exit 1)
+	@npm run build:packages
+	@npm run type-check
+	@npm run lint
+	@npm run format:check
+	@npm run test:unit
+	@npm run test:integration --workspace=@erp/svc-ordenes
+	@npm run test:integration --workspace=@erp/svc-stock
+	@npm run test:integration --workspace=@erp/svc-productos
+	@npm --prefix dashboard test
+	@npm --prefix dashboard run build
+
+doctor: ## Check toolchain, .env, certificates, ports and Compose config
+	@bash scripts/doctor.sh
+
+demo: ## Build and start the core stack, seed data and create one order
+	@bash scripts/demo.sh
 
 seed: ## Ejecuta seeds determinísticos (requiere stack levantado)
 	@bash scripts/seed.sh
