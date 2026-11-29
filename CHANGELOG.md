@@ -42,6 +42,8 @@ This section collects the open-source readiness work and the domain contract cha
   reservation per order and product.
 - `stock.consumido` and `stock.alerta.resuelta` events.
 - Authentication on the stock movement history.
+- Dashboard ES/EN i18n with a persisted locale, currency-aware formatting and
+  lifecycle actions (ship, deliver, cancel) gated by role.
 
 ### Changed
 
@@ -65,6 +67,9 @@ This section collects the open-source readiness work and the domain contract cha
   creation.
 - Failed BullMQ jobs have bounded retention, and the DLQ counter includes exhausted retries.
 - Low-stock alert closure emits an event instead of staying silent.
+- Idempotency advisory locks no longer use NUL separators rejected by PostgreSQL.
+- The dev stack uses one `node_modules` volume per service instead of sharing a
+  volume between images with different dependency trees.
 
 ### Security
 
