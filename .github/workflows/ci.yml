@@ -152,6 +152,24 @@ jobs:
           docker compose -f docker-compose.yml -f docker-compose.dev.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.observability.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.external-secrets.yml config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.observability.yml -f docker-compose.observability.external-secrets.yml config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.external-secrets.yml config --quiet
+      - name: Validate production topology
+        run: |
+          prod=(docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.external-secrets.yml)
+          if "${prod[@]}" config --services | grep -qx certgen; then
+            echo "certgen no debe arrancar con docker-compose.prod.yml"
+            exit 1
+          fi
+          if "${prod[@]}" config | grep -E 'published: "(5433|5434|5435|5436|6379)"'; then
+            echo "Postgres/Redis no deben publicar puertos en producción"
+            exit 1
+          fi
+          "${prod[@]}" config | grep -q 'source: .*certs$' || {
+            echo "nginx no monta certificados reales"
+            exit 1
+          }
       - name: Validate documented env contract
         run: node scripts/check-env-contract.mjs
       - name: Validate nginx config
