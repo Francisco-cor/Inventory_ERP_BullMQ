@@ -59,18 +59,22 @@ services:
   svc-productos:
     environment:
       DATABASE_URL: null
+      ERP_CURRENCY: ${ERP_CURRENCY:-USD}
 
   svc-ordenes:
     environment:
       DATABASE_URL: null
+      ERP_CURRENCY: ${ERP_CURRENCY:-USD}
 
   svc-stock:
     environment:
       DATABASE_URL: null
+      ERP_CURRENCY: ${ERP_CURRENCY:-USD}
 
   svc-obs:
     environment:
       DATABASE_URL: null
+      ERP_CURRENCY: ${ERP_CURRENCY:-USD}
 
   nginx:
     depends_on: !override
