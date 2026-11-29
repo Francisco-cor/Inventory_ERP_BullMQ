@@ -50,6 +50,11 @@ const migrations = [
     file: "012_catalog_currency_unit.sql",
     downFile: "012_catalog_currency_unit_down.sql",
   },
+  {
+    version: "013_catalog_event_buffer",
+    file: "013_catalog_event_buffer.sql",
+    downFile: "013_catalog_event_buffer_down.sql",
+  },
 ];
 
 const migrator = createMigrator({ migrations, migrationsDir, lockKey: 1002 });

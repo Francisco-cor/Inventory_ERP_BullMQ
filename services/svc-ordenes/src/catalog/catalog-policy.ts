@@ -8,6 +8,17 @@ export interface CatalogSnapshot {
   unidad?: string | null;
   activo: boolean;
   versionPrecio: number;
+  /** Age of the projection row in milliseconds (`NOW() - synced_at`). */
+  ageMs?: number;
+}
+
+export interface CatalogProjectionPolicy {
+  /**
+   * Maximum accepted age of a projection row. `0` (the default) disables the
+   * check: an untouched product row is not stale, only an outdated update is.
+   * Deployments that expect regular catalog churn can set a bound.
+   */
+  maxStalenessMs?: number;
 }
 
 export class CatalogProjectionNotReadyError extends Error {
@@ -21,6 +32,17 @@ export class CatalogUnknownProductError extends Error {
   constructor(public readonly productoId: string) {
     super(`El producto ${productoId} no existe en el catálogo`);
     this.name = "CatalogUnknownProductError";
+  }
+}
+
+export class CatalogProjectionStaleError extends Error {
+  constructor(
+    message: string,
+    public readonly ageMs: number,
+    public readonly maxStalenessMs: number
+  ) {
+    super(message);
+    this.name = "CatalogProjectionStaleError";
   }
 }
 
@@ -39,8 +61,10 @@ function cents(value: number): number {
 
 export async function canonicalizarDesdeProyeccion(
   lineas: CrearOrdenDTO["lineas"],
-  lookup: CatalogLookup
+  lookup: CatalogLookup,
+  policy: CatalogProjectionPolicy = {}
 ): Promise<Array<CrearOrdenDTO["lineas"][number] & { versionPrecio: number }>> {
+  const maxStalenessMs = Math.max(0, policy.maxStalenessMs ?? 0);
   const productIds = [...new Set(lineas.map((linea) => linea.productoId))];
   const snapshots = new Map(
     (await lookup(productIds)).map((product) => [product.productoId, product])
@@ -54,9 +78,23 @@ export async function canonicalizarDesdeProyeccion(
     if (!product.activo) {
       throw new CatalogProjectionMismatchError(`Producto ${linea.productoId} no está activo`);
     }
+    if (maxStalenessMs > 0 && typeof product.ageMs === "number" && product.ageMs > maxStalenessMs) {
+      throw new CatalogProjectionStaleError(
+        `La proyección del producto ${linea.productoId} tiene ${Math.round(product.ageMs)} ms de antigüedad (máximo ${maxStalenessMs} ms)`,
+        product.ageMs,
+        maxStalenessMs
+      );
+    }
     if (product.sku !== linea.sku || cents(product.precio) !== cents(linea.precioUnitario)) {
       throw new CatalogProjectionMismatchError(
         `SKU o precio no coinciden con la proyección para el producto ${linea.productoId}`
+      );
+    }
+    // Optional optimistic check: the client can assert the price version it
+    // priced against and receive a 409 instead of a silently stale snapshot.
+    if (linea.versionPrecio !== undefined && linea.versionPrecio !== product.versionPrecio) {
+      throw new CatalogProjectionMismatchError(
+        `La versión de precio del producto ${linea.productoId} cambió (esperada ${linea.versionPrecio}, actual ${product.versionPrecio})`
       );
     }
     return {

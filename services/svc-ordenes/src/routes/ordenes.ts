@@ -10,6 +10,7 @@ import { canonicalizarLineasDesdeCatalogoLocal } from "../catalog/catalog-read-m
 import {
   CatalogProjectionMismatchError,
   CatalogProjectionNotReadyError,
+  CatalogProjectionStaleError,
   CatalogUnknownProductError,
 } from "../catalog/catalog-policy.js";
 import { toEventTimestamp } from "../domain/orden-event.js";
@@ -361,6 +362,7 @@ export async function ordenesRoutes(app: FastifyInstance) {
                   sku: { type: "string", minLength: 1, maxLength: 100 },
                   cantidad: { type: "integer", minimum: 1, maximum: 1_000_000 },
                   precioUnitario: { type: "number", minimum: 0, maximum: 100_000_000 },
+                  versionPrecio: { type: "integer", minimum: 1 },
                 },
               },
             },
@@ -393,6 +395,12 @@ export async function ordenesRoutes(app: FastifyInstance) {
         }
         if (err instanceof CatalogUnknownProductError) {
           return reply.status(409).send(errorBody("CatalogUnknownProduct", err.message, 409));
+        }
+        if (err instanceof CatalogProjectionStaleError) {
+          return reply
+            .header("Retry-After", "2")
+            .status(503)
+            .send(errorBody("CatalogProjectionStale", err.message, 503));
         }
         if (err instanceof CatalogProjectionNotReadyError) {
           return reply

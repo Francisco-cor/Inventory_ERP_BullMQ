@@ -9,6 +9,9 @@ export const LineaOrdenSchema = z.object({
   sku: z.string().min(1).max(100),
   cantidad: z.number().int().min(1).max(MAX_CANTIDAD_LINEA),
   precioUnitario: z.number().min(0).max(MAX_PRECIO_UNITARIO),
+  // Optional optimistic concurrency: the catalog price version the client
+  // priced against. A mismatch is a 409, never a silently stale snapshot.
+  versionPrecio: z.number().int().positive().optional(),
 });
 
 export const CrearOrdenSchema = z.object({

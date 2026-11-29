@@ -155,6 +155,13 @@ them into the Compose definition.
 | `OUTBOX_MAX_ATTEMPTS`        | `20`                            | 1 to 1000. After this, the delivery moves to the outbox DLQ.                                         |
 | `PRODUCTOS_SERVICE_URL`      | `http://localhost:3001`         | `svc-ordenes` catalog dependency. Compose uses `http://svc-productos:3001`.                          |
 | `CATALOG_REQUEST_TIMEOUT_MS` | `1500`                          | 100 to 10000.                                                                                        |
+| `CATALOG_MAX_STALENESS_MS`   | `0`                             | Maximum age of a local catalog projection row before order creation returns 503. `0` disables it.    |
+
+`CATALOG_MAX_STALENESS_MS` measures `NOW() - synced_at` on the orders projection. It is useful when
+the catalog changes regularly and a delayed `producto.actualizado` must block sales at a stale price.
+With the default `0`, an idle product (no source updates) is never considered stale. Clients can
+also send an optional `versionPrecio` per order line to get a 409 when the price version they priced
+against is no longer current.
 
 `EVENT_BUS_SERVICES` has no allow-list validation. A typo creates a queue that nothing consumes.
 Check `docker compose exec redis redis-cli KEYS 'events-*'` after changing it.
@@ -219,6 +226,7 @@ default instead of failing fast.
 | ----------------------------- | ---------------------------------- | --------------------------------- |
 | `CATALOG_PROJECTION_WAIT_MS`  | `1500`                             | `svc-ordenes` catalog read model. |
 | `CATALOG_PROJECTION_RETRY_MS` | `100`                              | Same.                             |
+| `CATALOG_MAX_STALENESS_MS`    | `0`                                | Same (0 disables).                |
 | `PRODUCTOS_HEALTH_URL`        | `http://svc-productos:3001/health` | `svc-obs` aggregate health.       |
 | `ORDENES_HEALTH_URL`          | `http://svc-ordenes:3002/health`   | Same.                             |
 | `STOCK_HEALTH_URL`            | `http://svc-stock:3003/health`     | Same.                             |

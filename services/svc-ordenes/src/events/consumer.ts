@@ -11,6 +11,11 @@ import { pool } from "../db/pool.js";
 import { publishEvent } from "./publisher.js";
 import { eventBus } from "./bus.js";
 import type { ServiceMetrics } from "@erp/metrics";
+import {
+  handleProductoActualizado,
+  handleProductoCreado,
+  handleProductoEliminado,
+} from "../catalog/catalog-inbox.js";
 
 function observeConfirmation(
   metrics: ServiceMetrics | undefined,
@@ -35,28 +40,6 @@ const StockInsuficienteSchema = z.object({
   disponible: z.number().int().min(0),
   requerido: z.number().int().min(1),
 });
-
-const ProductoCreadoSchema = z.object({
-  producto: z
-    .object({
-      id: z.string().uuid(),
-      sku: z.string().min(1),
-      precio: z.coerce.number().nonnegative(),
-      moneda: z.string().length(3).optional(),
-      unidad: z.string().optional(),
-      activo: z.boolean().default(true),
-      actualizado_en: z.string().optional(),
-      actualizadoEn: z.string().optional(),
-    })
-    .passthrough(),
-});
-
-const ProductoActualizadoSchema = z.object({
-  productoId: z.string().uuid(),
-  cambios: z.record(z.unknown()),
-});
-
-const ProductoEliminadoSchema = z.object({ productoId: z.string().uuid() });
 
 function validateOrThrow<T>(schema: z.ZodSchema<T>, payload: unknown, eventName: string): T {
   const parsed = schema.safeParse(payload);
@@ -109,101 +92,31 @@ async function storeCatalogEvent(
   }
 }
 
-function productSourceTimestamp(
-  product: { actualizado_en?: string; actualizadoEn?: string },
-  event: DomainEvent
-): string {
-  return product.actualizado_en ?? product.actualizadoEn ?? event.timestamp;
-}
-
 async function onProductoCreado(event: DomainEvent): Promise<void> {
   assertExpectedSource(event, "svc-productos");
-  const { producto } = validateOrThrow(ProductoCreadoSchema, event.payload, event.name);
   await storeCatalogEvent(event, async (client) => {
-    await client.query(
-      `INSERT INTO catalogo_productos
-         (producto_id, sku, precio, moneda, unidad, activo, version_precio, source_event_id, source_updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8)
-       ON CONFLICT (producto_id) DO UPDATE SET
-         sku = EXCLUDED.sku,
-         precio = EXCLUDED.precio,
-         moneda = EXCLUDED.moneda,
-         unidad = EXCLUDED.unidad,
-         activo = EXCLUDED.activo,
-         version_precio = catalogo_productos.version_precio
-           + CASE WHEN catalogo_productos.precio IS DISTINCT FROM EXCLUDED.precio THEN 1 ELSE 0 END,
-         source_event_id = EXCLUDED.source_event_id,
-         source_updated_at = EXCLUDED.source_updated_at,
-         synced_at = NOW()
-       WHERE catalogo_productos.source_updated_at <= EXCLUDED.source_updated_at`,
-      [
-        producto.id,
-        producto.sku,
-        producto.precio,
-        producto.moneda ?? "USD",
-        producto.unidad ?? "unidad",
-        producto.activo,
-        event.id,
-        productSourceTimestamp(producto, event),
-      ]
-    );
+    await handleProductoCreado(client, { id: event.id, timestamp: event.timestamp }, event.payload);
   });
 }
 
 async function onProductoActualizado(event: DomainEvent): Promise<void> {
   assertExpectedSource(event, "svc-productos");
-  const { productoId, cambios } = validateOrThrow(
-    ProductoActualizadoSchema,
-    event.payload,
-    event.name
-  );
-  const sku = typeof cambios.sku === "string" ? cambios.sku : null;
-  const precio =
-    cambios.precio === undefined || cambios.precio === null ? null : Number(cambios.precio);
-  const activo = typeof cambios.activo === "boolean" ? cambios.activo : null;
-  const unidad = typeof cambios.unidad === "string" ? cambios.unidad : null;
-  if (precio !== null && (!Number.isFinite(precio) || precio < 0)) {
-    throw new Error(`Precio inválido en ${event.name}`);
-  }
-
   await storeCatalogEvent(event, async (client) => {
-    const { rows } = await client.query<{ source_updated_at: Date }>(
-      "SELECT source_updated_at FROM catalogo_productos WHERE producto_id = $1 FOR UPDATE",
-      [productoId]
-    );
-    if (rows.length === 0) throw new Error(`Proyección de catálogo ausente para ${productoId}`);
-    if (new Date(rows[0].source_updated_at) >= new Date(event.timestamp)) return;
-
-    await client.query(
-      `UPDATE catalogo_productos
-       SET sku = COALESCE($2, sku),
-           precio = COALESCE($3, precio),
-           activo = COALESCE($4, activo),
-           unidad = COALESCE($5, unidad),
-           version_precio = version_precio +
-             CASE WHEN $3 IS NOT NULL AND precio IS DISTINCT FROM $3 THEN 1 ELSE 0 END,
-           source_event_id = $6, source_updated_at = $7, synced_at = NOW()
-       WHERE producto_id = $1`,
-      [productoId, sku, precio, activo, unidad, event.id, event.timestamp]
+    await handleProductoActualizado(
+      client,
+      { id: event.id, timestamp: event.timestamp },
+      event.payload
     );
   });
 }
 
 async function onProductoEliminado(event: DomainEvent): Promise<void> {
   assertExpectedSource(event, "svc-productos");
-  const { productoId } = validateOrThrow(ProductoEliminadoSchema, event.payload, event.name);
   await storeCatalogEvent(event, async (client) => {
-    const { rows } = await client.query<{ source_updated_at: Date }>(
-      "SELECT source_updated_at FROM catalogo_productos WHERE producto_id = $1 FOR UPDATE",
-      [productoId]
-    );
-    if (rows.length === 0) throw new Error(`Proyección de catálogo ausente para ${productoId}`);
-    if (new Date(rows[0].source_updated_at) >= new Date(event.timestamp)) return;
-    await client.query(
-      `UPDATE catalogo_productos
-       SET activo = false, source_event_id = $2, source_updated_at = $3, synced_at = NOW()
-       WHERE producto_id = $1`,
-      [productoId, event.id, event.timestamp]
+    await handleProductoEliminado(
+      client,
+      { id: event.id, timestamp: event.timestamp },
+      event.payload
     );
   });
 }

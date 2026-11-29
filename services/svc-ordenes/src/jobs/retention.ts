@@ -5,6 +5,10 @@ const log = createLogger({ service: "svc-ordenes" });
 
 const RETENTION_DAYS = Number(process.env.RETENTION_DAYS ?? 90);
 const IDEMPOTENCY_RETENTION_DAYS = 30;
+// A buffered catalog event is only useful until its `producto.creado` arrives.
+// After a week it is either an orphan (producer lost) or a permanently
+// invalid event; keep it long enough for an operational replay.
+const CATALOG_PENDING_RETENTION_DAYS = 7;
 
 export async function runRetention(): Promise<number> {
   let total = 0;
@@ -20,6 +24,10 @@ export async function runRetention(): Promise<number> {
   await remove(`DELETE FROM eventos_recibidos WHERE recibido_en < NOW() - INTERVAL '1 day' * $1`, [
     IDEMPOTENCY_RETENTION_DAYS,
   ]);
+  await remove(
+    `DELETE FROM catalogo_eventos_pendientes WHERE recibido_en < NOW() - INTERVAL '1 day' * $1`,
+    [CATALOG_PENDING_RETENTION_DAYS]
+  );
   await remove(
     `DELETE FROM outbox WHERE published_at IS NOT NULL AND published_at < NOW() - INTERVAL '1 day' * $1`,
     [RETENTION_DAYS]

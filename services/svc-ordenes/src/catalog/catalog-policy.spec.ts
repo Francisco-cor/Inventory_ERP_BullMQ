@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   canonicalizarDesdeProyeccion,
   CatalogProjectionMismatchError,
+  CatalogProjectionStaleError,
   CatalogUnknownProductError,
 } from "./catalog-policy.js";
 
@@ -49,6 +50,60 @@ describe("catalog read model policy", () => {
     await expect(
       canonicalizarDesdeProyeccion([{ ...line, precioUnitario: 1 }], async () => [
         { productoId: PRODUCT_ID, sku: "SKU-001", precio: 89.99, activo: true, versionPrecio: 1 },
+      ])
+    ).rejects.toBeInstanceOf(CatalogProjectionMismatchError);
+  });
+
+  it("rejects a projection older than the configured freshness bound", async () => {
+    await expect(
+      canonicalizarDesdeProyeccion(
+        [line],
+        async () => [
+          {
+            productoId: PRODUCT_ID,
+            sku: "SKU-001",
+            precio: 89.99,
+            activo: true,
+            versionPrecio: 1,
+            ageMs: 120_000,
+          },
+        ],
+        { maxStalenessMs: 60_000 }
+      )
+    ).rejects.toBeInstanceOf(CatalogProjectionStaleError);
+  });
+
+  it("does not treat an idle projection as stale when the bound is disabled", async () => {
+    const result = await canonicalizarDesdeProyeccion(
+      [line],
+      async () => [
+        {
+          productoId: PRODUCT_ID,
+          sku: "SKU-001",
+          precio: 89.99,
+          activo: true,
+          versionPrecio: 1,
+          ageMs: 86_400_000,
+        },
+      ],
+      { maxStalenessMs: 0 }
+    );
+
+    expect(result[0].versionPrecio).toBe(1);
+  });
+
+  it("accepts a client price version that matches the projection", async () => {
+    const result = await canonicalizarDesdeProyeccion([{ ...line, versionPrecio: 4 }], async () => [
+      { productoId: PRODUCT_ID, sku: "SKU-001", precio: 89.99, activo: true, versionPrecio: 4 },
+    ]);
+
+    expect(result[0].versionPrecio).toBe(4);
+  });
+
+  it("rejects a client price version that no longer matches", async () => {
+    await expect(
+      canonicalizarDesdeProyeccion([{ ...line, versionPrecio: 2 }], async () => [
+        { productoId: PRODUCT_ID, sku: "SKU-001", precio: 89.99, activo: true, versionPrecio: 4 },
       ])
     ).rejects.toBeInstanceOf(CatalogProjectionMismatchError);
   });
