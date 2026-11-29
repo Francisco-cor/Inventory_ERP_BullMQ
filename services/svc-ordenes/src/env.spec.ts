@@ -88,4 +88,16 @@ describe("file-backed environment secrets", () => {
       })
     ).toThrow(/AUTH_USERS/);
   });
+
+  it("validates and normalizes ERP_CURRENCY as ISO-4217", () => {
+    const base = {
+      DATABASE_URL: "postgres://user:pass@db:5432/db",
+      NODE_ENV: "production" as const,
+      ADMIN_API_KEY: "a".repeat(32),
+      JWT_SECRET: "b".repeat(32),
+    };
+    expect(validateEnv(base).ERP_CURRENCY).toBe("USD");
+    expect(validateEnv({ ...base, ERP_CURRENCY: "eur" }).ERP_CURRENCY).toBe("EUR");
+    expect(() => validateEnv({ ...base, ERP_CURRENCY: "ZZZ" })).toThrow(/ERP_CURRENCY/);
+  });
 });

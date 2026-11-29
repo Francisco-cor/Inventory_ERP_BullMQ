@@ -14,6 +14,11 @@ import { readFileSync } from "node:fs";
  */
 export function isIsoCurrency(value: string): boolean {
   if (!/^[A-Z]{3}$/.test(value)) return false;
+  const intl = Intl as typeof Intl & { supportedValuesOf?: (key: string) => string[] };
+  const supported = intl.supportedValuesOf?.("currency");
+  if (supported && supported.length > 0) return supported.includes(value);
+  // Older runtimes still validate syntactically; formatting accepts any
+  // well-formed code, so this is the best-effort fallback.
   try {
     new Intl.NumberFormat("en", { style: "currency", currency: value });
     return true;
