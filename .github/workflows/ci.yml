@@ -172,6 +172,18 @@ jobs:
           }
       - name: Validate documented env contract
         run: node scripts/check-env-contract.mjs
+      - name: Check .dockerignore covers sensitive paths
+        run: |
+          missing=0
+          for entry in nginx backups openapi .audit .tmp .worktrees .npm-* \
+            observability scripts Makefile .plan .roadmap \
+            SONDEO_INVENTORY_ERP_BULLMQ.md PLAN_IMPLEMENTACION.md; do
+            if ! grep -qxF -- "$entry" .dockerignore; then
+              echo "Falta '$entry' en .dockerignore"
+              missing=1
+            fi
+          done
+          exit "$missing"
       - name: Validate nginx config
         run: |
           bash scripts/gen-dev-certs.sh

@@ -16,3 +16,21 @@ README.md
 LICENSE
 .env*
 !.env.example
+# Nunca forman parte de una imagen de servicio ni del dashboard: excluirlos del
+# contexto evita enviar la CA privada de desarrollo (nginx/certs), dumps de las
+# cuatro bases y artefactos de operación a builders remotos.
+nginx
+backups
+openapi
+.audit
+.tmp
+.worktrees
+.npm-*
+observability
+scripts
+Makefile
+.plan
+.roadmap
+SONDEO_INVENTORY_ERP_BULLMQ.md
+PLAN_IMPLEMENTACION.md
+# dashboard/ SÍ debe permanecer: dashboard/Dockerfile copia dashboard/ completo.
