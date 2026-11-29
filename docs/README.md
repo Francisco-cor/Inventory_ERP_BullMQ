@@ -49,6 +49,7 @@ translation of the English one.
 
 ## Project policy
 
+- [Release process](release.md): SemVer tags, GHCR images, SBOMs, provenance, and known limits.
 - [Contributing](../CONTRIBUTING.md)
 - [Code of conduct](../CODE_OF_CONDUCT.md)
 - [Security policy](../SECURITY.md)
