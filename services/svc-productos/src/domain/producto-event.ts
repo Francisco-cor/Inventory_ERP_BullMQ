@@ -4,6 +4,7 @@ export interface ProductoDbRowForEvent {
   nombre: string;
   descripcion: string | null;
   precio: number | string;
+  moneda?: string | null;
   unidad: string | null;
   activo: boolean;
 }
@@ -17,6 +18,7 @@ export function toProductoCreadoEvent(producto: ProductoDbRowForEvent) {
       nombre: producto.nombre,
       ...(producto.descripcion === null ? {} : { descripcion: producto.descripcion }),
       precio: Number(producto.precio),
+      ...(producto.moneda === null ? {} : { moneda: producto.moneda }),
       ...(producto.unidad === null ? {} : { unidad: producto.unidad }),
       activo: producto.activo,
     },

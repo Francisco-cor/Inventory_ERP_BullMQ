@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { CURRENT_SCHEMA_VERSION } from "@erp/event-bus";
 import { toProductoCreadoEvent, type ProductoDbRowForEvent } from "../domain/producto-event.js";
+import { config } from "../config.js";
 
 export type SeedClient = Pick<Client, "query">;
 
@@ -12,6 +13,7 @@ export interface SeedProducto {
   descripcion: string | null;
   precio: number;
   unidad: string;
+  moneda?: string;
 }
 
 /**
@@ -25,22 +27,24 @@ export async function upsertProductoWithEvent(
   producto: SeedProducto
 ): Promise<void> {
   const { rows } = await client.query<ProductoDbRowForEvent>(
-    `INSERT INTO productos (id, sku, nombre, descripcion, precio, unidad, activo)
-     VALUES ($1, $2, $3, $4, $5, $6, true)
+    `INSERT INTO productos (id, sku, nombre, descripcion, precio, moneda, unidad, activo)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, true)
      ON CONFLICT (id) DO UPDATE SET
        sku = EXCLUDED.sku,
        nombre = EXCLUDED.nombre,
        descripcion = EXCLUDED.descripcion,
        precio = EXCLUDED.precio,
+       moneda = EXCLUDED.moneda,
        unidad = EXCLUDED.unidad,
        activo = true
-     RETURNING id, sku, nombre, descripcion, precio, unidad, activo`,
+     RETURNING id, sku, nombre, descripcion, precio, moneda, unidad, activo`,
     [
       producto.id,
       producto.sku,
       producto.nombre,
       producto.descripcion,
       producto.precio,
+      producto.moneda ?? config.ERP_CURRENCY,
       producto.unidad,
     ]
   );

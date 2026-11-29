@@ -29,6 +29,11 @@ const migrations = [
     file: "007_retention_indexes.sql",
     downFile: "007_retention_indexes_down.sql",
   },
+  {
+    version: "008_currency",
+    file: "008_currency.sql",
+    downFile: "008_currency_down.sql",
+  },
 ];
 
 const migrator = createMigrator({ migrations, migrationsDir, lockKey: 1001 });

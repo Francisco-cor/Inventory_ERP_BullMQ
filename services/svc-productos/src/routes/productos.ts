@@ -5,6 +5,7 @@ import { publishEvent } from "../events/publisher.js";
 import { CrearProductoSchema, ActualizarProductoSchema } from "../domain/producto.schema.js";
 import { toProductoCreadoEvent } from "../domain/producto-event.js";
 import { requireAuth, requireRole } from "../plugins/auth.js";
+import { config } from "../config.js";
 
 export async function productosRoutes(app: FastifyInstance) {
   // GET /api/v1/productos
@@ -32,7 +33,7 @@ export async function productosRoutes(app: FastifyInstance) {
       const offset = (page - 1) * pageSize;
 
       const { rows: data } = await pool.query(
-        `SELECT id, sku, nombre, descripcion, precio, unidad, activo, creado_en, actualizado_en
+        `SELECT id, sku, nombre, descripcion, precio, moneda, unidad, activo, creado_en, actualizado_en
          FROM productos
          WHERE activo = true
          ORDER BY creado_en DESC, id DESC
@@ -131,10 +132,10 @@ export async function productosRoutes(app: FastifyInstance) {
       try {
         await client.query("BEGIN");
         const { rows } = await client.query(
-          `INSERT INTO productos (id, sku, nombre, descripcion, precio, unidad)
-           VALUES ($1, $2, $3, $4, $5, $6)
+          `INSERT INTO productos (id, sku, nombre, descripcion, precio, moneda, unidad)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
            RETURNING *`,
-          [id, sku, nombre, descripcion ?? null, precio, unidad]
+          [id, sku, nombre, descripcion ?? null, precio, config.ERP_CURRENCY, unidad]
         );
         const producto = rows[0];
         await publishEvent(
