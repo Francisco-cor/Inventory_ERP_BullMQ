@@ -176,6 +176,16 @@ jobs:
         run: node scripts/check-env-contract.mjs
       - name: Validate Grafana provisioning and dashboards
         run: node scripts/check-grafana-dashboards.mjs
+      - name: Validate OTEL collector wiring
+        run: |
+          docker run --rm -v "$PWD/observability/otel-collector:/cfg:ro" \
+            otel/opentelemetry-collector-contrib:0.100.0 validate --config=/cfg/otel-collector.yml
+          grep -q 'otel-collector:4318/v1/traces' docker-compose.yml
+          grep -q 'endpoint: 0.0.0.0:4318' observability/otel-collector/otel-collector.yml
+          if grep -v '^[[:space:]]*#' observability/otel-collector/otel-collector.yml | grep -q 'action: upsert'; then
+            echo "El collector no debe sobrescribir service.name"
+            exit 1
+          fi
       - name: Check .dockerignore covers sensitive paths
         run: |
           missing=0
