@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: erp-config
+data:
+  LOG_LEVEL: "debug"
+  # The data services still run with NODE_ENV=production so the demo exercises
+  # the fail-closed auth checks. Set REDIS_HOST and the four DATABASE_URL
+  # secrets to a reachable host before the pods can become ready; see
+  # docs/kubernetes.md.

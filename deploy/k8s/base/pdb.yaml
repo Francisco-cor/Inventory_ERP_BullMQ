@@ -1,0 +1,58 @@
+# Voluntary-disruption budgets for the stateful-ish critical workloads. The
+# services keep no local state, but draining all order/stock/edge replicas at
+# once would drop in-flight HTTP requests and queue consumers. With two
+# replicas, minAvailable: 1 allows one eviction at a time.
+#
+# These are intentionally limited to the three critical paths. The dashboard,
+# svc-productos, svc-obs, and svc-auth can all be drained completely; the
+# rollout uses maxUnavailable: 0, so a normal deploy is still graceful.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: svc-ordenes
+  labels:
+    app.kubernetes.io/name: svc-ordenes
+    app.kubernetes.io/instance: inventory-erp
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: inventory-erp
+    app.kubernetes.io/managed-by: kustomize
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: svc-ordenes
+      app.kubernetes.io/instance: inventory-erp
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: svc-stock
+  labels:
+    app.kubernetes.io/name: svc-stock
+    app.kubernetes.io/instance: inventory-erp
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: inventory-erp
+    app.kubernetes.io/managed-by: kustomize
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: svc-stock
+      app.kubernetes.io/instance: inventory-erp
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: nginx
+  labels:
+    app.kubernetes.io/name: nginx
+    app.kubernetes.io/instance: inventory-erp
+    app.kubernetes.io/component: edge
+    app.kubernetes.io/part-of: inventory-erp
+    app.kubernetes.io/managed-by: kustomize
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nginx
+      app.kubernetes.io/instance: inventory-erp

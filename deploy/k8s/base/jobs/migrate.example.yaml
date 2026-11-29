@@ -1,0 +1,83 @@
+# OPTIONAL, NOT PART OF THE BASE.
+#
+# The services run their own migrations at startup under a PostgreSQL advisory
+# lock. That is enough for a demo and for compatible additive migrations, but
+# it is not a safe release step for a long ALTER TABLE: every new replica runs
+# the migration race before serving traffic.
+#
+# This Job runs the migration CLI once, before a rollout. Apply it manually or
+# from an overlay, wait for completion, then deploy the new image:
+#
+#   kubectl -n inventory-erp apply -f deploy/k8s/base/jobs/migrate.example.yaml
+#   kubectl -n inventory-erp wait --for=condition=complete job/svc-ordenes-migrate --timeout=600s
+#   kubectl -n inventory-erp apply -k deploy/k8s/base
+#
+# Copy it for svc-productos, svc-stock, and svc-obs (one database each) and
+# change the name, image, DATABASE_URL secret key, and -- if you need it -- the
+# service working directory. Never run two migration Jobs for the same service
+# at the same time and never run one concurrently with a rolling deployment of
+# that service. Back up before a migration that rewrites data.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: svc-ordenes-migrate
+  namespace: inventory-erp
+  labels:
+    app.kubernetes.io/name: svc-ordenes-migrate
+    app.kubernetes.io/instance: inventory-erp
+    app.kubernetes.io/component: migration
+    app.kubernetes.io/part-of: inventory-erp
+    app.kubernetes.io/managed-by: kustomize
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: svc-ordenes-migrate
+        app.kubernetes.io/instance: inventory-erp
+        app.kubernetes.io/component: migration
+        app.kubernetes.io/part-of: inventory-erp
+        app.kubernetes.io/managed-by: kustomize
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: inventory-erp/svc-ordenes:0.1.0
+          imagePullPolicy: IfNotPresent
+          workingDir: /app/services/svc-ordenes
+          command: ["node", "dist/db/migrate-cli.js", "up"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: erp-secrets
+                  key: ORDENES_DATABASE_URL
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
