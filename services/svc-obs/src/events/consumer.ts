@@ -120,7 +120,8 @@ async function onOrdenCreada(event: DomainEvent<OrdenCreadaPayload>): Promise<vo
     await client.query(
       `INSERT INTO ordenes_sla (orden_id, creada_en)
        VALUES ($1, $2)
-       ON CONFLICT (orden_id) DO NOTHING`,
+       ON CONFLICT (orden_id) DO UPDATE
+       SET creada_en = LEAST(ordenes_sla.creada_en, EXCLUDED.creada_en)`,
       [event.payload.orden.id, event.payload.orden.creadaEn]
     );
   });
@@ -189,11 +190,15 @@ export function startEventConsumer(): void {
   eventBus.subscribe(EVENTS.PRODUCTO_CREADO, onAnyEvent);
   eventBus.subscribe(EVENTS.PRODUCTO_ACTUALIZADO, onAnyEvent);
   eventBus.subscribe(EVENTS.PRODUCTO_ELIMINADO, onAnyEvent);
+  eventBus.subscribe(EVENTS.ORDEN_ENVIADA, onAnyEvent);
+  eventBus.subscribe(EVENTS.ORDEN_ENTREGADA, onAnyEvent);
   eventBus.subscribe(EVENTS.STOCK_RESERVADO, onAnyEvent);
+  eventBus.subscribe(EVENTS.STOCK_CONSUMIDO, onAnyEvent);
   eventBus.subscribe(EVENTS.STOCK_INSUFICIENTE, onAnyEvent);
   eventBus.subscribe(EVENTS.STOCK_LIBERADO, onAnyEvent);
   eventBus.subscribe(EVENTS.STOCK_AJUSTADO, onAnyEvent);
   eventBus.subscribe(EVENTS.STOCK_ALERTA, onAnyEvent);
+  eventBus.subscribe(EVENTS.STOCK_ALERTA_RESUELTA, onAnyEvent);
 
   eventBus.startWorker();
 }

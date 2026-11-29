@@ -153,7 +153,10 @@ const JOB_OPTIONS = {
   attempts: 10,
   backoff: { type: "exponential" as const, delay: 1_000 },
   removeOnComplete: { count: 1000 },
-  removeOnFail: false, // keep failed jobs visible in /admin/dlq
+  // Keep enough failed jobs for triage and replay, but bound Redis growth.
+  // Redis runs with noeviction, so an unbounded failed set would eventually
+  // stop all writes instead of silently evicting jobs.
+  removeOnFail: { count: 5000, age: 7 * 24 * 60 * 60 },
 } as const;
 
 export function createEventBus(config: EventBusConfig) {
@@ -227,7 +230,11 @@ export function createEventBus(config: EventBusConfig) {
     worker.on("failed", (job, err) => {
       metrics.failed += 1;
       if (job?.name) countersFor(job.name).failed += 1;
-      if (err instanceof UnrecoverableError) metrics.dlq += 1;
+      // A job is in the DLQ when it will not be retried again: either the error
+      // is explicitly unrecoverable or all configured attempts were consumed.
+      const attempts = job?.opts.attempts ?? 1;
+      const exhausted = (job?.attemptsMade ?? 0) >= attempts;
+      if (err instanceof UnrecoverableError || exhausted) metrics.dlq += 1;
       logger.error(
         { jobId: job?.id, eventName: job?.name, attempts: job?.attemptsMade, error: err.message },
         "job failed"
