@@ -57,6 +57,20 @@ env_value() {
     sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
 }
 
+# Shell environment wins over .env, matching Compose precedence.
+env_or_file() {
+  local key="$1" value
+  value="${!key:-}"
+  if [[ -z "$value" ]]; then
+    value="$(env_value "$key")"
+  fi
+  printf '%s' "$value"
+}
+
+is_port() {
+  [[ "$1" =~ ^[0-9]+$ ]] && ((10#$1 >= 1 && 10#$1 <= 65535))
+}
+
 command_available() {
   command -v "$1" >/dev/null 2>&1
 }
@@ -274,6 +288,18 @@ rm -f "$compose_output"
 
 section "Host ports"
 
+http_port="$(env_or_file ERP_HTTP_PORT)"
+https_port="$(env_or_file ERP_HTTPS_PORT)"
+http_port="${http_port:-80}"
+https_port="${https_port:-443}"
+ports_valid=1
+if is_port "$http_port" && is_port "$https_port"; then
+  pass "nginx publishes HTTP on host port ${http_port} and HTTPS on ${https_port} (ERP_HTTP_PORT/ERP_HTTPS_PORT)"
+else
+  fail "invalid published port (ERP_HTTP_PORT='${http_port}', ERP_HTTPS_PORT='${https_port}'); use 1-65535"
+  ports_valid=0
+fi
+
 port_in_use() {
   local port="$1"
   if command_available ss; then
@@ -316,20 +342,25 @@ check_port() {
   fail "port ${port} is already in use (${label}); stop the other process or change the mapping"
 }
 
-for entry in \
-  "80:nginx HTTP" \
-  "443:nginx HTTPS" \
-  "3000:dashboard dev" \
-  "3001:svc-productos dev" \
-  "3002:svc-ordenes dev" \
-  "3003:svc-stock dev" \
-  "3004:svc-obs dev" \
-  "3005:svc-auth dev / Grafana" \
-  "5433:postgres-productos" \
-  "5434:postgres-ordenes" \
-  "5435:postgres-stock" \
-  "5436:postgres-obs" \
-  "6379:redis"; do
+port_entries=(
+  "${http_port}:nginx HTTP"
+  "${https_port}:nginx HTTPS"
+  "3000:dashboard dev"
+  "3001:svc-productos dev"
+  "3002:svc-ordenes dev"
+  "3003:svc-stock dev"
+  "3004:svc-obs dev"
+  "3005:svc-auth dev / Grafana"
+  "5433:postgres-productos"
+  "5434:postgres-ordenes"
+  "5435:postgres-stock"
+  "5436:postgres-obs"
+  "6379:redis"
+)
+if ((ports_valid == 0)); then
+  port_entries=("${port_entries[@]:2}")
+fi
+for entry in "${port_entries[@]}"; do
   check_port "${entry%%:*}" "${entry#*:}"
 done
 

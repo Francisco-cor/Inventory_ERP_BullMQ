@@ -10,7 +10,32 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-BASE_URL="https://localhost"
+# Compose reads .env, so the URL must honor a port set there too, not only in
+# the environment. Shell variables keep precedence over .env (Compose rule).
+env_value() {
+  local key="$1"
+  [[ -f .env ]] || return 0
+  grep -E "^[[:space:]]*${key}=" .env 2>/dev/null |
+    head -n 1 |
+    cut -d= -f2- |
+    sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
+}
+
+is_port() {
+  [[ "$1" =~ ^[0-9]+$ ]] && ((10#$1 >= 1 && 10#$1 <= 65535))
+}
+
+HTTP_PORT="${ERP_HTTP_PORT:-$(env_value ERP_HTTP_PORT)}"
+HTTP_PORT="${HTTP_PORT:-80}"
+HTTPS_PORT="${ERP_HTTPS_PORT:-$(env_value ERP_HTTPS_PORT)}"
+HTTPS_PORT="${HTTPS_PORT:-443}"
+if ! is_port "$HTTP_PORT" || ! is_port "$HTTPS_PORT"; then
+  printf '[demo] ERROR: invalid published ports (ERP_HTTP_PORT=%s, ERP_HTTPS_PORT=%s); use 1-65535.\n' \
+    "$HTTP_PORT" "$HTTPS_PORT" >&2
+  exit 1
+fi
+
+BASE_URL="https://localhost:${HTTPS_PORT}"
 DEMO_ORDER_KEY="demo-order-0001"
 DEMO_PRODUCT_ID="11111111-1111-4111-8111-111111111001"
 DEMO_SKU="SKU-SEED-001"
@@ -77,8 +102,9 @@ else
 fi
 
 log "Starting the base stack (PostgreSQL, Redis, services, dashboard, nginx)..."
+log "Published edge ports: HTTP ${HTTP_PORT}, HTTPS ${HTTPS_PORT}."
 if ! docker compose up -d --build; then
-  die "docker compose up failed. Check whether ports 80, 443, 5433-5436, or 6379 are taken."
+  die "docker compose up failed. Check whether ports ${HTTP_PORT}, ${HTTPS_PORT}, 5433-5436, or 6379 are taken."
 fi
 
 log "Waiting for the aggregate health endpoint..."
@@ -245,3 +271,8 @@ printf '\nThe certificate is self-signed. For a trusted local CA:\n'
 printf '  bash scripts/export-dev-ca.sh\n'
 printf '  export NODE_EXTRA_CA_CERTS="$PWD/nginx/certs/ca.crt"\n'
 printf 'Stop the stack with: make down\n'
+if [[ "$HTTP_PORT" != "80" || "$HTTPS_PORT" != "443" ]]; then
+  printf '\nAlternate host ports are active (HTTP %s, HTTPS %s). To reproduce:\n' "$HTTP_PORT" "$HTTPS_PORT"
+  printf '  ERP_HTTP_PORT=%s ERP_HTTPS_PORT=%s bash scripts/demo.sh\n' "$HTTP_PORT" "$HTTPS_PORT"
+  printf '  curl -k %s/health\n' "$BASE_URL"
+fi

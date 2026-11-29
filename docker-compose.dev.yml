@@ -378,8 +378,8 @@ services:
   # ── nginx: TLS también en dev ─────────────────────────────────────────────
   nginx:
     ports:
-      - "80:80"
-      - "443:443"
+      - "${ERP_HTTP_PORT:-80}:80"
+      - "${ERP_HTTPS_PORT:-443}:443"
 
 volumes:
   erp-node-modules-productos:

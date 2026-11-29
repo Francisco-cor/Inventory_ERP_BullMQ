@@ -32,6 +32,9 @@ if [ ! -d "$BACKUP_DIR" ]; then
   echo "[drill] ERROR: $BACKUP_DIR no es un directorio" >&2
   exit 1
 fi
+# Docker bind mounts reject relative paths, and the documented invocation uses
+# one (backups/<timestamp>). Canonicalize once so every mount is absolute.
+BACKUP_DIR="$(cd "$BACKUP_DIR" && pwd)"
 command -v docker >/dev/null 2>&1 || {
   echo "[drill] ERROR: docker es obligatorio para el simulacro" >&2
   exit 1
