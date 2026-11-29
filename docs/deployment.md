@@ -1,9 +1,10 @@
 # Deployment
 
 Docker Compose is the supported runtime in this repository. It covers a local demo, a development
-environment with hot reload, and an optional observability stack. It is not a production
-deployment. This page explains what the Compose files do, how to replace the development defaults,
-and what a production orchestrator must provide.
+environment with hot reload, a production-oriented single-host overlay, and an optional
+observability stack. The overlay still leaves secrets, certificates, backups, and the database
+provider to the operator. This page explains what the Compose files do, how to replace the
+development defaults, and what a production orchestrator must provide.
 
 For the architectural decisions behind this page, see
 [ADR 016](adr/016-despliegue-portable.md). For every variable and default, see
@@ -26,7 +27,10 @@ runs the services with `tsx watch`. It publishes the service ports on the host a
 3000 and 5173. The observability file
 [`docker-compose.observability.yml`](../docker-compose.observability.yml) adds Prometheus,
 Alertmanager, Grafana, Loki, Tempo, and the OpenTelemetry collector. The external-secrets overlays
-replace plain secret values with `*_FILE` variables.
+replace plain secret values with `*_FILE` variables. The production overlay
+[`docker-compose.prod.yml`](../docker-compose.prod.yml) removes the demo certificate generator,
+stops publishing PostgreSQL and Redis on the host, requires external secrets, and mounts real
+certificates from `${ERP_TLS_CERTS_DIR:-./certs}`.
 
 Host port map:
 
@@ -46,7 +50,8 @@ Host port map:
 ## Prerequisites
 
 - Node.js 22 or newer and npm 10 or newer. `.nvmrc` contains `22`.
-- Docker Engine with Compose v2 (or a newer Compose release).
+- Docker Engine with Compose v2 (or a newer Compose release). The production overlay needs Compose
+  2.24 or newer for `!override`.
 - `make`, `curl`, and `openssl` for the helper targets and scripts.
 - Enough memory for the containers you start. The base stack and the observability stack are
   separate; start only what you need.
@@ -118,6 +123,38 @@ without `ADMIN_API_KEY` or `API_KEYS`, and without `JWT_SECRET`. The database pa
 file are development values. Replacing them requires matching changes in the Compose
 `DATABASE_URL` values or the external-secrets overlay.
 
+## Production overlay (single host)
+
+The production overlay is an override, not a standalone stack. It requires Compose 2.24 or newer
+because it uses the `!override` merge tag. Apply it on top of the base file and the external-secrets
+overlay, in this order:
+
+```bash
+export ERP_TLS_CERTS_DIR="$PWD/certs"   # contains server.crt and server.key
+docker compose \
+  -f docker-compose.yml \
+  -f docker-compose.prod.yml \
+  -f docker-compose.external-secrets.yml \
+  up -d
+```
+
+What the overlay changes:
+
+- It moves `certgen` to the `dev` profile, so a normal production start does not overwrite the
+  certificate volume with a development CA.
+- nginx mounts `${ERP_TLS_CERTS_DIR:-./certs}` instead of the `nginx-certs` volume.
+- PostgreSQL and Redis no longer publish ports on the host. Only nginx keeps 80 and 443.
+- The literal database passwords and `DATABASE_URL` values are unset. The external-secrets overlay
+  supplies `POSTGRES_PASSWORD_FILE` and `DATABASE_URL_FILE`; without it the services fail at
+  startup instead of silently using the demo passwords.
+- nginx depends only on the five services, not on `certgen`.
+- `ERP_CURRENCY` is interpolated for the four data services, defaulting to `USD`.
+
+Prepare the external secret names listed in [Secrets](#secrets) before starting. The overlay is
+still a single-host topology: PostgreSQL and Redis are containers on the same host, and there is no
+separate migration job. For a multi-host or managed-database deployment, use the
+[orchestrator requirements](#orchestrator-requirements).
+
 ## Observability stack
 
 ```bash
@@ -158,15 +195,15 @@ into the trust store or accept the warning once. Do not distribute this CA.
 
 ### Production certificates
 
-The base Compose file always runs `certgen` and nginx always mounts the `nginx-certs` volume. For a
-real deployment, do one of these:
+The production overlay mounts `${ERP_TLS_CERTS_DIR:-./certs}` at `/etc/nginx/certs` and excludes
+`certgen` from the default profile. Put `server.crt` and `server.key` in that directory. The
+certificate file should contain the full chain. Keep the key readable only by the nginx process.
 
-1. Remove the `certgen` service and its `depends_on` entry from nginx, then mount a real certificate
-   and key at `/etc/nginx/certs/server.crt` and `/etc/nginx/certs/server.key`. The certificate file
-   should contain the full chain. Keep the key readable only by the nginx process.
-2. Terminate TLS in a load balancer and forward to nginx. In that case edit the port 80 server block
-   so it does not redirect `/` to HTTPS, and set `X-Forwarded-Proto` correctly. The current file
-   redirects everything except `/health*`.
+To use the base stack without the overlay, mount a real certificate and key at
+`/etc/nginx/certs/server.crt` and `/etc/nginx/certs/server.key` yourself, and do not run `certgen`.
+To terminate TLS in a load balancer instead, edit the port 80 server block so it does not redirect
+`/` to HTTPS, and set `X-Forwarded-Proto` correctly. The current file redirects everything except
+`/health*`.
 
 Do not use `certgen` in production. It is a development convenience, not a certificate authority.
 
@@ -251,9 +288,9 @@ Set the service variables per workload. In production, at minimum:
 - `PRODUCTOS_SERVICE_URL` for `svc-ordenes`
 - `SSE_ADAPTER=redis` when `svc-obs` has more than one replica
 
-Keep the four databases separate. Do not point two services at the same database. The current
-Compose files do not pass `ERP_CURRENCY`, so a Compose deployment uses the `USD` default; add it to
-each service environment in your manifest for another currency.
+Keep the four databases separate. Do not point two services at the same database. Compose
+interpolates `ERP_CURRENCY` with a `USD` default; set it in `.env` or the deployment manifest for
+another currency.
 
 ### Probes
 
@@ -299,8 +336,10 @@ PostgreSQL and Redis are stateful. Use a managed service or a tested operator. T
 ledger is business data; do not add retention that deletes it. The repository scripts
 `scripts/backup.sh` and `scripts/restore.sh` use host ports and local credentials. They are useful
 for a local stack, not a substitute for provider snapshots. `scripts/restore.sh` is destructive and
-requires the application services to be stopped. See the
-[runbook](runbook.md#8-backup-y-restore-pitr) before running it.
+requires the application services to be stopped. `scripts/restore-drill.sh` validates a backup in
+ephemeral PostgreSQL containers without touching the running stack; run it with
+`make restore-drill BACKUP_DIR=./backups/<timestamp>`. See the
+[runbook](runbook.md#8-backup-y-restore-pitr) before running a destructive restore.
 
 ### Observability
 
@@ -313,7 +352,8 @@ requires the application services to be stopped. See the
 ## Security checklist
 
 - [ ] Real TLS certificate, full chain, key restricted to the nginx process.
-- [ ] No `certgen` in production.
+- [ ] Production overlay applied, or `certgen` removed manually.
+- [ ] `ERP_TLS_CERTS_DIR` points at the real certificate directory.
 - [ ] `NODE_ENV=production` for every data service.
 - [ ] `ERP_CURRENCY` set to the deployment currency if it is not `USD`.
 - [ ] Unique, strong database passwords; no defaults from `.env.example`.

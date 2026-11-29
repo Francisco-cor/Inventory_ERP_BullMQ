@@ -120,7 +120,10 @@ make logs
 
 The base stack is closer to a deployment: services run compiled code, and the dashboard is only
 reachable through nginx. It sets `NODE_ENV=production` inside the data services, so it requires
-`ADMIN_API_KEY` or `API_KEYS` and `JWT_SECRET`.
+`ADMIN_API_KEY` or `API_KEYS` and `JWT_SECRET`. The production-oriented overlay
+[`docker-compose.prod.yml`](../docker-compose.prod.yml) removes the demo certificate generator,
+stops publishing PostgreSQL and Redis on the host, and requires external secrets. See
+[deployment](deployment.md#production-overlay-single-host).
 
 ### Stop and reset
 
@@ -143,6 +146,7 @@ make clean      # remove dist, coverage, and tsbuildinfo files
 | `make migrate-validate`             | Checksums of applied migrations                                        | Same                               |
 | `make seed`                         | Five deterministic products and stock rows                             | Stack running                      |
 | `make compose-check`                | `docker compose config` for the documented combinations                | Docker CLI                         |
+| `make restore-drill BACKUP_DIR=...` | Restores a backup into ephemeral PostgreSQL containers                 | Docker                             |
 | `make chaos`                        | Kills `svc-stock` during a saga and checks recovery                    | Stack running                      |
 | `make doctor`                       | Toolchain, secrets, certificates, ports, Compose config                | Host tools                         |
 | `make demo`                         | Build, start, seed, and create one order                               | Docker, Node, curl                 |
@@ -218,8 +222,8 @@ profile to stay below that limit. Read [testing.md](testing.md) before changing 
   `pendiente` and `confirmada` only. The state machine is the single source of transitions.
 - Money is a major-unit JSON number plus `moneda`. Arithmetic belongs in
   `services/svc-ordenes/src/domain/money.ts`; do not add floating point arithmetic in a route.
-- `ERP_CURRENCY` is an ISO 4217 code, `USD` by default. The Compose files do not pass it, so a
-  Compose deployment uses the default. Pass it explicitly in a real deployment.
+- `ERP_CURRENCY` is an ISO 4217 code, `USD` by default. Compose interpolates `${ERP_CURRENCY:-USD}`
+  for the data services; set it explicitly for a non-USD deployment.
 - `Idempotency-Key` is scoped by `(operation, actor, key)`. When you add a write endpoint, use the
   scoped idempotency helpers instead of a global key.
 

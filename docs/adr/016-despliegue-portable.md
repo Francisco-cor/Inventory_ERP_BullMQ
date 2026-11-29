@@ -18,16 +18,18 @@ readiness endpoint, environment validation, and no persistent local state. `svc-
 Pub/Sub for SSE fan-out, so multiple replicas do not need sticky sessions. Migrations run in the
 service process at startup, protected by an advisory lock.
 
-The missing pieces are a production overlay, image publication, a migration job, and manifests for
-an orchestrator. This ADR defines the contract those pieces must satisfy. It does not add a Helm
-chart or a Kubernetes installation guide that does not exist.
+The infrastructure workstream merged a production-oriented Compose overlay and a restore drill.
+Image publication, a separate migration job, and manifests for an orchestrator are still missing.
+This ADR defines the contract those pieces must satisfy. It does not add a Helm chart or a
+Kubernetes installation guide that does not exist.
 
 ## Decision
 
-1. **Compose is for development and demos.** The base, development, external-secrets, and
-   observability files are the supported local entry points. They are not a production hardening
-   claim. Production operators may use them as a reference, but must replace the demo credentials,
-   the local certificate authority, and the single-host topology.
+1. **Compose covers development, demos, and a single-host production overlay.** The base,
+   development, external-secrets, observability, and production files are the supported Compose
+   entry points. The production overlay removes the demo certificate generator, stops publishing
+   PostgreSQL and Redis on the host, mounts real certificates, and requires external secrets. It is
+   still a single-host topology, not a multi-host or managed-database deployment.
 2. **External dependencies are explicit.** A production deployment provides PostgreSQL 16 and
    Redis as managed or separately operated services. The application containers keep no database
    or Redis data volume. The four logical databases stay separate: one per data service.
@@ -59,12 +61,13 @@ chart or a Kubernetes installation guide that does not exist.
 | ------------------------------------------------------------ | -------------------------------------------------------------- |
 | Service Dockerfiles                                          | Implemented                                                    |
 | Base, dev, external-secrets, and observability Compose files | Implemented                                                    |
+| Production Compose overlay                                   | Implemented; requires Compose 2.24 or newer                    |
 | Health, readiness, and liveness endpoints                    | Implemented, except `svc-auth` has only `/health`              |
 | `*_FILE` secret support                                      | Implemented                                                    |
 | Local TLS with a generated CA                                | Implemented for development                                    |
 | External-secrets overlay                                     | Implemented for runtimes that can materialize external secrets |
-| Production Compose overlay                                   | Not implemented                                                |
 | Separate migration job                                       | Not implemented; services migrate at startup                   |
+| Restore drill                                                | Implemented in `scripts/restore-drill.sh`                      |
 | Published container images                                   | Not implemented                                                |
 | Kubernetes manifests or Helm chart                           | Not implemented                                                |
 | Internal PostgreSQL and Redis TLS                            | Not implemented                                                |

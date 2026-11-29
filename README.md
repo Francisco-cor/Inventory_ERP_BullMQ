@@ -157,8 +157,9 @@ Services accept `DATABASE_URL_FILE`, `ADMIN_API_KEY_FILE`, `API_KEYS_FILE`, `AUT
 `JWT_SECRET_FILE`, and `REDIS_PASSWORD_FILE` when the plain variable is empty. This is how the
 external-secrets overlay avoids putting values in the Compose file.
 
-`ERP_CURRENCY` is a single-currency setting. The current Compose files do not pass it, so a
-Compose deployment runs with `USD`. A non-USD deployment must add it to each service environment.
+`ERP_CURRENCY` is a single-currency setting. The Compose files interpolate it as
+`${ERP_CURRENCY:-USD}`, so the default is `USD`. A non-USD deployment sets `ERP_CURRENCY` in its
+environment or deployment manifest.
 
 ## API
 
@@ -291,6 +292,7 @@ make seed          # five deterministic products and stock rows
 make migrate       # apply migrations for the four data services
 make migrate-validate
 make backup        # pg_dump each database and verify the dump
+make restore-drill BACKUP_DIR=./backups/<timestamp>
 ```
 
 The [runbook](docs/runbook.md) covers DLQ replay, outbox DLQ retry, migration rollback, SLA
@@ -310,23 +312,30 @@ inspection, retention, backup and restore, scaling, chaos checks, and observabil
 - Helm, Kubernetes manifests, and an operator.
 - A production-grade dashboard user directory. `AUTH_USERS` is an environment list.
 - Published container images. Build them from the Dockerfiles.
+- A multi-host or managed-database topology in the repository. The production overlay is still a
+  single host.
 
 ## Production status
 
 The project is not production-ready out of the box. The supported runtime is a single-host Compose
-stack with development credentials, a local certificate authority, and in-process migrations. That
-is useful for a demo, a review, or a development environment, not for customer traffic.
+stack. A production-oriented overlay removes the development certificate generator, stops
+publishing PostgreSQL and Redis on the host, and requires external secrets, but the stack still
+uses local PostgreSQL and Redis containers and runs migrations at startup. That is useful for a
+demo, a review, or a small single-host deployment, not for customer traffic without the checklist
+below.
 
 Before a production deployment, at minimum:
 
 1. Replace every default credential and set `NODE_ENV=production`.
 2. Use managed PostgreSQL 16 and Redis, one database per data service, with backups and a tested
    restore.
-3. Mount a real TLS certificate at the edge and remove `certgen`.
+3. Use `docker-compose.prod.yml`, mount a real TLS certificate at `${ERP_TLS_CERTS_DIR:-./certs}`,
+   and keep `certgen` out of the default profile.
 4. Store secrets in a secret manager or a file referenced by `*_FILE`.
 5. Set `JWT_SECRET`, one of `ADMIN_API_KEY` or `API_KEYS`, and `AUTH_USERS` with scrypt hashes.
 6. Set `ERP_CURRENCY` if it is not USD.
-7. Run migrations as a pre-deploy job and use per-service readiness probes.
+7. Run migrations as a pre-deploy job and use per-service readiness probes. The production overlay
+   does not add that job.
 8. Configure Prometheus scraping, log collection, and an OTLP endpoint if you need traces.
 9. Run the integration, E2E, and load tests against a production-like environment.
 10. Review [ADR 016](docs/adr/016-despliegue-portable.md) and [SECURITY.md](SECURITY.md).

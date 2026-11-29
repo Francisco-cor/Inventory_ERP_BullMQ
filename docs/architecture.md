@@ -239,7 +239,7 @@ event publish/consume/failure counters, outbox lag and pending rows, DLQ size, d
 SSE clients, and order confirmation latency.
 
 OpenTelemetry is optional. With `OTEL_ENABLED=true` and an OTLP endpoint, the services export
-traces to the collector. The base Compose file sets `OTEL_ENABLED=false`; the observability overlay
+traces to the collector. The base Compose file defaults `OTEL_ENABLED` to `false`; the observability overlay
 adds the collector, Tempo, Loki, Prometheus, Alertmanager, and Grafana. The local stack is for
 inspection, not for a production SLO. See [SLOs](slo.md) (Spanish) and the
 [runbook](runbook.md) (Spanish).
@@ -258,8 +258,8 @@ is in [deployment](deployment.md) and [ADR 016](adr/016-despliegue-portable.md).
 ## Current limitations
 
 - One organization per deployment, no tenant isolation.
-- One currency per deployment, no conversion. The default is `USD`; non-USD deployments must inject
-  `ERP_CURRENCY`, and the Compose files do not pass it yet.
+- One currency per deployment, no conversion. The default is `USD`; non-USD deployments set
+  `ERP_CURRENCY`, which the Compose files interpolate.
 - The dashboard has no locale-aware money formatting yet. It still prints a fixed dollar sign.
 - One logical stock row per product, integer quantities, no warehouses or lots. Partial shipments
   and returns are not supported.

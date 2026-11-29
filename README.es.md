@@ -163,9 +163,9 @@ Los servicios aceptan `DATABASE_URL_FILE`, `ADMIN_API_KEY_FILE`, `API_KEYS_FILE`
 `JWT_SECRET_FILE` y `REDIS_PASSWORD_FILE` cuando la variable plana está vacía. Así evita el overlay
 de secretos externos poner valores en el archivo de Compose.
 
-`ERP_CURRENCY` es una configuración de una sola moneda. Los archivos de Compose actuales no la
-pasan, así que un despliegue con Compose usa `USD`. Un despliegue con otra moneda debe añadirla al
-entorno de cada servicio.
+`ERP_CURRENCY` es una configuración de una sola moneda. Los archivos de Compose la interpolan como
+`${ERP_CURRENCY:-USD}`, así que el default es `USD`. Un despliegue con otra moneda define
+`ERP_CURRENCY` en su entorno o en su manifiesto de despliegue.
 
 ## API
 
@@ -299,6 +299,7 @@ make seed          # cinco productos determinísticos y sus filas de stock
 make migrate       # aplica migraciones en los cuatro servicios de datos
 make migrate-validate
 make backup        # pg_dump de cada base y verificación del dump
+make restore-drill BACKUP_DIR=./backups/<timestamp>
 ```
 
 El [runbook](docs/runbook.md) cubre reintento de DLQ, reintento del outbox DLQ, rollback de
@@ -320,6 +321,8 @@ orquestador.
 - Un directorio de usuarios de producción para el dashboard. `AUTH_USERS` es una lista en el
   entorno.
 - Imágenes de contenedor publicadas. Constrúyelas desde los Dockerfiles.
+- Una topología multi-host o con bases gestionadas en el repositorio. El overlay de producción sigue
+  siendo de un solo host.
 
 ## Estado de producción
 
@@ -333,11 +336,13 @@ Antes de un despliegue de producción, como mínimo:
 1. Reemplaza todas las credenciales por defecto y define `NODE_ENV=production`.
 2. Usa PostgreSQL 16 y Redis gestionados, una base por servicio de datos, con backups y un restore
    probado.
-3. Monta un certificado TLS real en el borde y elimina `certgen`.
+3. Usa `docker-compose.prod.yml`, monta un certificado TLS real en
+   `${ERP_TLS_CERTS_DIR:-./certs}` y mantén `certgen` fuera del perfil por defecto.
 4. Guarda los secretos en un gestor de secretos o en un archivo referenciado por `*_FILE`.
 5. Define `JWT_SECRET`, una de `ADMIN_API_KEY` o `API_KEYS`, y `AUTH_USERS` con hashes scrypt.
 6. Define `ERP_CURRENCY` si no es USD.
 7. Ejecuta las migraciones como job previo al despliegue y usa probes de readiness por servicio.
+   El overlay de producción no añade ese job.
 8. Configura el scraping de Prometheus, la recolección de logs y un endpoint OTLP si necesitas
    trazas.
 9. Ejecuta los tests de integración, E2E y carga contra un entorno parecido a producción.

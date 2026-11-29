@@ -25,7 +25,14 @@ This section collects the open-source readiness work and the domain contract cha
 - `docs/configuration.md`, `docs/architecture.md`, `docs/deployment.md`, `docs/development.md`, and
   `docs/README.md`.
 - ADRs 013 to 016 for money, inventory lifecycle, open-source governance, and portable deployment.
-- `scripts/doctor.sh` and `scripts/demo.sh`; `make doctor`, `make demo`, and `make test-all`.
+- `scripts/doctor.sh` and `scripts/demo.sh`; `make doctor`, `make demo`, `make test-all`, and
+  `make restore-drill`.
+- A production-oriented Compose overlay (`docker-compose.prod.yml`) that removes the demo
+  certificate generator, stops publishing PostgreSQL and Redis on the host, requires external
+  secrets, and mounts real certificates.
+- A non-destructive restore drill (`scripts/restore-drill.sh`) that restores backups into ephemeral
+  PostgreSQL containers.
+- CI coverage for `svc-auth`, the documented environment contract, and the Grafana dashboards.
 - `ERP_CURRENCY` as an ISO 4217 deployment setting, with currency snapshots on products, orders,
   and order lines. `USD` is the default.
 - Order lifecycle states `enviada` and `entregada`, with `POST /api/v1/ordenes/:id/enviar` and
@@ -71,7 +78,8 @@ This section collects the open-source readiness work and the domain contract cha
 These are planned or documented gaps. They are not part of this release:
 
 - Locale-aware money formatting in the dashboard.
-- Production Compose overlay, separate migration job, published images, and Kubernetes manifests.
+- Separate migration job, published images, and Kubernetes manifests. The production Compose
+  overlay is included above but remains a single-host topology.
 - Internal TLS for PostgreSQL and Redis.
 - Multi-tenancy, OIDC, multi-currency conversion, warehouses, lots, and partial shipments.
 - A tagged release, signed images, and an SBOM.

@@ -54,17 +54,17 @@ The relevant code is:
 
 Status after the domain update merged on 2026-11-28:
 
-| Item                                      | Status                                                         |
-| ----------------------------------------- | -------------------------------------------------------------- |
-| Integer minor units and explicit bounds   | Implemented in `money.ts`                                      |
-| `ERP_CURRENCY` ISO 4217 validation        | Implemented; default `USD`                                     |
-| Currency snapshot on products             | Implemented; `productos.moneda`                                |
-| Currency and unit snapshot on order lines | Implemented; `ordenes.moneda` and `lineas_orden.unidad`        |
-| Bounds that produce 400, not 500          | Implemented; `MoneyOverflowError` maps to a validation error   |
-| One HTTP serializer for orders            | Implemented in `orden.mapper.ts`; camelCase and ISO dates      |
-| Dashboard locale formatting               | Not implemented; the UI still prints a fixed dollar sign       |
-| `ERP_CURRENCY` passed by Compose          | Not implemented; the Compose stack runs with the `USD` default |
-| Multi-currency conversion                 | Not planned; deferred                                          |
+| Item                                      | Status                                                       |
+| ----------------------------------------- | ------------------------------------------------------------ |
+| Integer minor units and explicit bounds   | Implemented in `money.ts`                                    |
+| `ERP_CURRENCY` ISO 4217 validation        | Implemented; default `USD`                                   |
+| Currency snapshot on products             | Implemented; `productos.moneda`                              |
+| Currency and unit snapshot on order lines | Implemented; `ordenes.moneda` and `lineas_orden.unidad`      |
+| Bounds that produce 400, not 500          | Implemented; `MoneyOverflowError` maps to a validation error |
+| One HTTP serializer for orders            | Implemented in `orden.mapper.ts`; camelCase and ISO dates    |
+| Dashboard locale formatting               | Not implemented; the UI still prints a fixed dollar sign     |
+| `ERP_CURRENCY` passed by Compose          | Implemented; Compose interpolates `${ERP_CURRENCY:-USD}`     |
+| Multi-currency conversion                 | Not planned; deferred                                        |
 
 Status verified against `main` at `14c6d95`, the merge of the domain workstream. The code and its
 tests are authoritative if this table and the implementation diverge.
@@ -82,8 +82,8 @@ tests are authoritative if this table and the implementation diverge.
   hardcoded symbol. That is a follow-up.
 - Tests cover rounding, bounds, and serialization at the edges. Do not rely on floating point
   equality.
-- A deployment that uses a non-USD currency must inject `ERP_CURRENCY` into each service
-  environment. The Compose files do not interpolate it yet.
+- A deployment that uses a non-USD currency sets `ERP_CURRENCY` in its environment. Compose
+  interpolates it with a `USD` default.
 
 ## Alternatives considered
 
