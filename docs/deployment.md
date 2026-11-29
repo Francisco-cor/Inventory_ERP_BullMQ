@@ -275,9 +275,10 @@ prevents two processes from applying the same migration at once, but it does not
 
 ## Orchestrator requirements
 
-There is no Helm chart, Kubernetes manifest, or operator in this repository. The following
-requirements describe what a manifest must satisfy. They are a contract, not an installation
-guide.
+There is no Helm chart or operator in this repository. A reviewed Kustomize base and two overlays
+are provided in [`deploy/k8s/`](../deploy/k8s) and documented in [Kubernetes](kubernetes.md). The
+following requirements describe what any manifest must satisfy; they are the contract, not an
+installation guide.
 
 ### Images
 
@@ -286,7 +287,9 @@ Build one image per service from `services/<service>/Dockerfile`, and one for th
 containers expose 3001 to 3005; the dashboard exposes 3000. nginx uses its own image and the
 configuration in `nginx/nginx.conf`.
 
-There are no published images yet. Build them in your pipeline and pin the resulting digests.
+The release workflow publishes the six images to GHCR from a SemVer tag; see
+[Release](release.md). Build them with `docker buildx` if you do not use the workflow, and pin the
+resulting digests in the deployment overlay instead of floating tags.
 
 ### Environment
 
@@ -313,7 +316,7 @@ another currency.
 | `svc-productos` | `GET /health/live` on 3001 | `GET /health/ready` on 3001 |
 | `svc-ordenes`   | `GET /health/live` on 3002 | `GET /health/ready` on 3002 |
 | `svc-stock`     | `GET /health/live` on 3003 | `GET /health/ready` on 3003 |
-| `svc-obs`       | `GET /health/live` on 3004 | `GET /health/ready` on 3004 |
+| `svc-obs`       | `GET /health` on 3004      | `GET /health` on 3004       |
 | `svc-auth`      | `GET /health` on 3005      | `GET /health` on 3005       |
 | nginx           | `GET /health/nginx` on 80  | `GET /health/nginx` on 80   |
 
@@ -340,9 +343,10 @@ use Services with those names or set the URLs explicitly:
 - `PRODUCTOS_HEALTH_URL`, `ORDENES_HEALTH_URL`, `STOCK_HEALTH_URL` for `svc-obs`
 - nginx upstreams or ingress routes for the five services and the dashboard
 
-The nginx configuration currently uses `resolver 127.0.0.11`, which is Docker's embedded DNS. On a
-different orchestrator, replace the resolver and the upstream names, or terminate at an ingress
-controller and route directly to the services.
+The Compose nginx configuration uses `resolver 127.0.0.11`, which is Docker's embedded DNS. The
+Kubernetes base vendors a copy with the cluster DNS resolver and unprivileged ports (8080/8443);
+review it when routing changes. On another orchestrator, replace the resolver and the upstream
+names, or terminate at an ingress controller and route directly to the services.
 
 ### Data and backups
 

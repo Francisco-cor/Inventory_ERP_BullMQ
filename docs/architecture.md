@@ -143,6 +143,11 @@ mapped through
 [`orden.mapper.ts`](../services/svc-ordenes/src/domain/orden.mapper.ts), so list, detail, create,
 and lifecycle endpoints share the shape.
 
+Products, stock, movements, and alerts follow the same rule: one mapper per resource
+(`producto.mapper.ts`, `stock.mapper.ts`) produces the camelCase shapes declared in
+`@erp/shared-types` (`Producto`, `StockItem`, `MovimientoStock`, `StockAlerta`). The dashboard and
+any typed client read those shapes; the database column names never reach the wire.
+
 ## Money and currency
 
 `ERP_CURRENCY` is an ISO 4217 code, `USD` by default. `svc-productos` writes it on each product
@@ -190,6 +195,22 @@ The projection can lag. The order route waits a short, bounded time for the proj
 returns 409 `CatalogUnknownProduct`; it is not treated as a projection that is not ready. The
 current logic lives in
 [`catalog-policy.ts`](../services/svc-ordenes/src/catalog/catalog-policy.ts).
+
+Two consistency rules close the gaps around event reordering:
+
+- **Producer timestamps.** `producto.*` payloads carry the producer-side row timestamp
+  (`actualizadoEn`). The projection stores it in `source_updated_at` and ignores a delivery older
+  than the applied snapshot.
+- **Inbox for early events.** An update or delete that arrives before `producto.creado` cannot be
+  applied, so it is stored in `catalogo_eventos_pendientes` and replayed in producer order when the
+  create finally arrives. This replaces the previous behaviour where the event exhausted its
+  retries and ended in the DLQ with the change lost. The retention job clears orphaned inbox rows
+  after seven days.
+
+`CATALOG_MAX_STALENESS_MS` is an optional upper bound on `NOW() - synced_at`; `0` (the default)
+disables it, because a product without source updates is not stale. Clients can also send an
+optional `versionPrecio` per line: if the projection moved to another price version, the request
+returns 409 instead of silently using a different price.
 
 ## Reliability boundaries
 
