@@ -1,447 +1,353 @@
-# Inventory ERP — Event-Driven Microservices
+# Inventory ERP
 
-> **Event-driven microservices architecture with Saga orchestration and real-time observability.**
+An event-driven inventory system built with Node.js, TypeScript, Fastify, PostgreSQL, Redis, and
+BullMQ. It manages a product catalog, orders, stock reservations, an append-oriented event log, and
+a real-time dashboard.
 
-[![Build Status](https://github.com/Francisco-cor/Inventory_ERP_BullMQ/actions/workflows/ci.yml/badge.svg)](https://github.com/Francisco-cor/Inventory_ERP_BullMQ/actions/workflows/ci.yml)
-![Node Version](https://img.shields.io/badge/node-%3E%3D22.0.0-green)
-![License](https://img.shields.io/badge/license-MIT-blue)
-![React](https://img.shields.io/badge/React-18.3.0-61DAFB?style=flat&logo=react&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=flat&logo=typescript&logoColor=white)
-![Fastify](https://img.shields.io/badge/fastify-%23000000.svg?style=flat&logo=fastify&logoColor=white)
-![Redis](https://img.shields.io/badge/redis-%23DD0031.svg?style=flat&logo=redis&logoColor=white)
-![Docker](https://img.shields.io/badge/docker-%230db7ed.svg?style=flat&logo=docker&logoColor=white)
+[Leer en español](README.es.md)
 
-An inventory ERP built with strict data isolation, a verifiable event bus, and native real-time monitoring.
+![Node >= 22](https://img.shields.io/badge/node-%3E%3D22-339933)
+![License MIT](https://img.shields.io/badge/license-MIT-blue)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6)
 
----
+This is a reference implementation, not a turnkey product. It is useful if you want to study or
+extend a small service-oriented system with a transactional outbox, an explicit order state
+machine, at-least-once event delivery, and a working local stack. Read
+[Production status](#production-status) before deploying it.
+
+## What it does
+
+- Product catalog with SKU uniqueness, price, unit, and ISO 4217 currency snapshot.
+- Orders with a server-side state machine, price validation against a local catalog projection, and
+  server-side totals.
+- Stock reservations, low-stock alerts, a movement ledger, and idempotent lifecycle events.
+- Order lifecycle `pendiente -> confirmada -> enviada -> entregada`, with cancellation before
+  shipping.
+- Dashboard with order views, stock alerts, an SLA view, and a live event stream over SSE.
+- Prometheus metrics, optional OpenTelemetry traces, a demonstrative Grafana stack, and a
+  correlation ID on every request.
+- Dashboard login with an httpOnly session cookie and CSRF protection; machine clients use API keys
+  with scopes.
+
+## What it is not
+
+- Not multi-tenant. One deployment serves one organization.
+- Not multi-currency. One ISO 4217 currency per deployment, no conversion, taxes, or price lists.
+- Not an accounting system. There is no general ledger, invoicing, or payment processing.
+- Not a warehouse management system. One logical stock row per product, integer quantities, no
+  lots, serial numbers, or fractional units.
+- Not an identity provider. `AUTH_USERS` is a small environment-backed user list; there is no OIDC,
+  SSO, self-service signup, or password reset.
+- Not a Kubernetes distribution. There is no Helm chart or manifest bundle in this repository.
+
+See [Limits and no-goals](#limits-and-no-goals) for the full list.
+
+## Quickstart
+
+Requirements: Node.js 22 or newer, npm 10 or newer, Docker with Compose v2, `make`, and `curl`.
+
+```bash
+npm ci
+cp .env.example .env
+make demo
+```
+
+That is the whole local setup. The demo builds the base stack, starts it, waits for health, seeds
+five products and their stock, creates one order, and waits for it to be confirmed. If `AUTH_USERS`
+is empty, it generates a local dashboard user and prints the credentials once. Open
+<https://localhost> and accept the local certificate warning.
+
+The values in `.env.example` are development-only and public in this repository. Do not reuse them
+in a shared environment. The demo order is safe to rerun because it uses a fixed idempotency key.
+
+Useful commands:
+
+```bash
+make doctor    # check tools, .env, certificates, ports, and Compose config
+make demo      # build, start, seed, and create one order
+make down      # stop the stack, keep volumes
+make down-v    # stop the stack and delete PostgreSQL and Redis volumes
+```
+
+For the development stack with hot reload, run `make dev`. For a step-by-step explanation of the
+stacks, secrets, and TLS, read [docs/deployment.md](docs/deployment.md).
 
 ## Architecture
 
 ```mermaid
-graph TD
-    Client["Client / Dashboard"]
-    Nginx["nginx :80\n(reverse proxy)"]
+flowchart LR
+  Client["Browser / API client"] -->|"https :443"| Nginx["nginx"]
+  Nginx --> Dashboard["dashboard :3000"]
+  Nginx --> Productos["svc-productos :3001"]
+  Nginx --> Ordenes["svc-ordenes :3002"]
+  Nginx --> Stock["svc-stock :3003"]
+  Nginx --> Obs["svc-obs :3004"]
+  Nginx --> Auth["svc-auth :3005"]
 
-    subgraph "Domain Services"
-        Products["svc-productos :3001\nPostgres productos_db"]
-        Orders["svc-ordenes :3002\nPostgres ordenes_db"]
-        Stock["svc-stock :3003\nPostgres stock_db"]
-        Obs["svc-obs :3004\nPostgres obs_db\nSSE stream"]
-    end
+  Productos --> PG1[("productos_db")]
+  Ordenes --> PG2[("ordenes_db")]
+  Stock --> PG3[("stock_db")]
+  Obs --> PG4[("obs_db")]
 
-    Redis["Redis :6379\nBullMQ queues"]
-    Dashboard["dashboard :3000\nReact + SSE"]
-
-    Client --> Nginx
-    Nginx --> Products
-    Nginx --> Orders
-    Nginx --> Stock
-    Nginx --> Obs
-    Nginx --> Dashboard
-
-    Products -- "publish → fan-out" --> Redis
-    Orders -- "publish → fan-out" --> Redis
-    Stock -- "publish → fan-out" --> Redis
-
-    Redis -- "events:svc-ordenes" --> Orders
-    Redis -- "events:svc-stock" --> Stock
-    Redis -- "events:svc-obs" --> Obs
-
-    Obs -- "SSE /api/v1/obs/events/stream" --> Dashboard
+  Productos --> Redis[("Redis / BullMQ")]
+  Ordenes --> Redis
+  Stock --> Redis
+  Obs --> Redis
+  Redis -->|"events-svc-ordenes"| Ordenes
+  Redis -->|"events-svc-stock"| Stock
+  Redis -->|"events-svc-obs"| Obs
 ```
 
-> `svc-productos` solo publica (`EVENT_BUS_SERVICES` por defecto:
-> `svc-ordenes,svc-stock,svc-obs`). No existe una cola `events:svc-productos`.
+Each service owns its database. There are no cross-database joins and no distributed transaction.
+A domain write and its event are committed in the same PostgreSQL transaction through an outbox.
+A relay publishes the outbox rows to BullMQ. Each consumer records the event ID and applies the
+effect once, so delivery is at-least-once with idempotent effects.
 
-### Order Flow
+| Service         | Port    | Data store     | Responsibility                                                                   |
+| --------------- | ------- | -------------- | -------------------------------------------------------------------------------- |
+| `svc-productos` | 3001    | `productos_db` | Catalog, currency and unit snapshot, `producto.*` events. Publishes only.        |
+| `svc-ordenes`   | 3002    | `ordenes_db`   | Orders, lines, state machine, idempotency, catalog projection, `orden.*` events. |
+| `svc-stock`     | 3003    | `stock_db`     | Stock, reservations, movements, alerts, `stock.*` events.                        |
+| `svc-obs`       | 3004    | `obs_db`       | Event log, SLA projection, aggregate health, SSE stream, SLA checker.            |
+| `svc-auth`      | 3005    | none           | Dashboard login and session cookies.                                             |
+| `dashboard`     | 3000    | none           | React SPA, served through nginx in the base stack.                               |
+| `nginx`         | 80, 443 | none           | TLS, routing, rate limits, correlation headers.                                  |
 
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant O as svc-ordenes
-    participant R as Redis (BullMQ)
-    participant S as svc-stock
-    participant Ob as svc-obs
+The full flows, data ownership, failure modes, and decisions are in
+[docs/architecture.md](docs/architecture.md).
 
-    C->>O: POST /api/v1/ordenes
-    O->>R: publish orden.creada (fan-out)
-    R-->>S: events:svc-stock
-    R-->>Ob: events:svc-obs
+### Order flow
 
-    alt sufficient stock
-        S->>R: publish stock.reservado
-        R-->>O: events:svc-ordenes
-        O->>R: publish orden.confirmada
-    else insufficient stock
-        S->>R: publish stock.insuficiente
-        R-->>O: events:svc-ordenes
-        O->>R: publish orden.cancelada
-        R-->>S: events:svc-stock (release reservations)
-    end
+1. `POST /api/v1/ordenes` validates the body and the local catalog projection. The server computes
+   the total in integer cents, snapshots `moneda`, and writes the order, its lines, and
+   `orden.creada` to the outbox in one transaction.
+2. `svc-stock` consumes `orden.creada` and reserves each line. It publishes `stock.reservado` and,
+   if any line has no stock, `stock.insuficiente`.
+3. `svc-ordenes` moves the order to `confirmada` or `cancelada` when it consumes the stock result.
+4. `POST /api/v1/ordenes/:id/enviar` moves a confirmed order to `enviada`. `svc-stock` consumes the
+   active reservations, decrements `reservado`, and writes a `consumo` movement.
+5. `POST /api/v1/ordenes/:id/entregar` moves a shipped order to `entregada`.
+6. Cancellation is allowed while the order is `pendiente` or `confirmada`. After shipping, the
+   stock has already been consumed and cancellation is rejected with 409.
+7. `svc-obs` records every event, projects SLA state, and pushes events to the dashboard over SSE.
+   The SLA checker marks pending orders older than the configured threshold as `sla_warning`.
 
-    Ob-->>C: Real-time SSE broadcast
-```
+## Configuration
 
-### Distributed Transactions (Saga Pattern)
+The complete reference is [docs/configuration.md](docs/configuration.md). The most important
+variables are:
 
-The system implements the **Saga Pattern (Choreography)** to manage distributed transactions. Each service reacts asynchronously to events, ensuring that an order only transitions to `confirmed` if stock was successfully reserved. This approach maintains eventual consistency without the need for a centralized orchestrator, leveraging BullMQ for reliable event delivery.
+| Variable                      | Default                         | Production                                    |
+| ----------------------------- | ------------------------------- | --------------------------------------------- |
+| `NODE_ENV`                    | `development`                   | Required: `production`                        |
+| `ERP_CURRENCY`                | `USD`                           | Optional; ISO 4217 code for the deployment    |
+| `DATABASE_URL`                | none                            | Required per data service                     |
+| `REDIS_HOST` / `REDIS_PORT`   | `redis` / `6379`                | Required if not the default                   |
+| `ADMIN_API_KEY` or `API_KEYS` | empty                           | Required: at least 32 characters per key      |
+| `JWT_SECRET`                  | empty                           | Required: at least 32 characters              |
+| `AUTH_USERS`                  | empty                           | Required for dashboard login                  |
+| `SESSION_COOKIE_SECURE`       | `true` in production            | Keep `true` behind TLS                        |
+| `EVENT_BUS_SERVICES`          | `svc-ordenes,svc-stock,svc-obs` | Change only with a consuming worker           |
+| `SSE_ADAPTER`                 | `memory`                        | `redis` for more than one `svc-obs` replica   |
+| `STOCK_ALERTA_UMBRAL`         | `10`                            | Low-stock threshold; global, not per SKU      |
+| `RETENTION_DAYS`              | `90`                            | Retention window for event and outbox tables  |
+| `OTEL_ENABLED`                | empty                           | `true` with an OTLP endpoint to export traces |
 
----
+Services accept `DATABASE_URL_FILE`, `ADMIN_API_KEY_FILE`, `API_KEYS_FILE`, `AUTH_USERS_FILE`,
+`JWT_SECRET_FILE`, and `REDIS_PASSWORD_FILE` when the plain variable is empty. This is how the
+external-secrets overlay avoids putting values in the Compose file.
 
-## Tech Stack
+`ERP_CURRENCY` is a single-currency setting. The current Compose files do not pass it, so a
+Compose deployment runs with `USD`. A non-USD deployment must add it to each service environment.
 
-Scalable microservices architecture focused on high availability and end-to-end observability.
+## API
 
-- **Backend**: Node.js, TypeScript, Fastify (High-performance framework).
-- **Messaging / Events**: BullMQ, Redis (Pattern: **Saga Choreography**).
-- **Persistence**: PostgreSQL (**Polyglot Persistence** / DB-per-service).
-- **Observability**: Prometheus + Grafana + Loki + Tempo + OTEL, SSE, React 18 (Real-time Dashboard).
-- **Infrastructure**: Nginx (Reverse Proxy), Docker & Docker Compose.
-- **Testing**: Vitest (unit e integration con testcontainers), Jest + Supertest (E2E), k6 (load), contract tests estilo Pact sin broker.
+All routes except login are behind authentication. Use `X-Api-Key` for scripts, or the session
+cookie plus `X-CSRF-Token` for the dashboard. Roles are `admin`, `operador`, and `lector`.
+Read routes require authentication; writes require `admin` or `operador`; admin surfaces require
+`admin`.
 
----
+| Method   | Path                                    | Purpose                                                    |
+| -------- | --------------------------------------- | ---------------------------------------------------------- |
+| `POST`   | `/api/v1/auth/login`                    | Validate `AUTH_USERS`, set the session and CSRF cookies.   |
+| `POST`   | `/api/v1/auth/logout`                   | Clear the session cookies.                                 |
+| `GET`    | `/api/v1/auth/session`                  | Return the current dashboard session.                      |
+| `GET`    | `/api/v1/productos`                     | List active products.                                      |
+| `GET`    | `/api/v1/productos/:id`                 | Get a product.                                             |
+| `POST`   | `/api/v1/productos`                     | Create a product.                                          |
+| `PATCH`  | `/api/v1/productos/:id`                 | Update a product.                                          |
+| `DELETE` | `/api/v1/productos/:id`                 | Soft-delete a product.                                     |
+| `GET`    | `/api/v1/ordenes`                       | List orders with `estado`, `page`, and `pageSize` filters. |
+| `GET`    | `/api/v1/ordenes/:id`                   | Get one order in the canonical camelCase shape.            |
+| `POST`   | `/api/v1/ordenes`                       | Create an order. Optional `Idempotency-Key`.               |
+| `POST`   | `/api/v1/ordenes/:id/enviar`            | Move `confirmada -> enviada`; consumes the reservation.    |
+| `POST`   | `/api/v1/ordenes/:id/entregar`          | Move `enviada -> entregada`.                               |
+| `POST`   | `/api/v1/ordenes/:id/cancelar`          | Cancel `pendiente` or `confirmada`; optional `motivo`.     |
+| `GET`    | `/api/v1/stock`                         | List stock rows.                                           |
+| `GET`    | `/api/v1/stock/:productoId`             | Get one stock row.                                         |
+| `GET`    | `/api/v1/stock/:productoId/movimientos` | Movement history for a product.                            |
+| `POST`   | `/api/v1/stock/:productoId/ajustar`     | Adjust stock with a `delta` and a `motivo`.                |
+| `GET`    | `/api/v1/stock/alertas`                 | List unresolved low-stock alerts.                          |
+| `PATCH`  | `/api/v1/stock/alertas/:id/resolver`    | Mark an alert as resolved.                                 |
+| `GET`    | `/api/v1/obs/events/stream`             | SSE stream of events.                                      |
+| `GET`    | `/api/v1/obs/events`                    | Paginated event log with filters.                          |
+| `GET`    | `/api/v1/obs/sla/alerts`                | Current SLA alerts.                                        |
+| `GET`    | `/api/v1/obs/sla/ordenes`               | SLA rows for orders.                                       |
 
-## Design Decisions
+English aliases exist for products and orders: `/api/v1/products` and `/api/v1/orders` register the
+same handlers under the English prefix. The order payload fields are camelCase (`creadaEn`,
+`lineas`, `moneda`, `total`); the state values remain the Spanish enum values listed above.
 
-### 1. Database per Service
+Admin and operational routes, all proxied by nginx:
 
-Each service has its own Postgres instance. No cross-service JOINs, no cross-database foreign keys. If `svc-ordenes` goes down, `svc-stock` remains functional. Denormalized data in `lineas_orden` (SKU, price) captures the state at the time of the transaction.
+| Method | Path                                  | Purpose                          |
+| ------ | ------------------------------------- | -------------------------------- |
+| `GET`  | `/admin/ordenes/dlq`                  | Failed jobs for `svc-ordenes`.   |
+| `GET`  | `/admin/ordenes/dlq/stats`            | Failed job counts by error type. |
+| `POST` | `/admin/ordenes/dlq/:jobId/retry`     | Replay one failed job.           |
+| `GET`  | `/admin/ordenes/outbox-dlq`           | Failed outbox deliveries.        |
+| `POST` | `/admin/ordenes/outbox-dlq/:id/retry` | Replay one outbox delivery.      |
 
-### 2. Fan-out via Dedicated Queues
+The same `/admin/<service>/dlq` and `/admin/<service>/outbox-dlq` routes exist for `productos`,
+`stock`, and `obs`. Bull Board is registered by each service at `/admin/queues`, but the provided
+nginx configuration does not route that path. Reach it through a port-forward or add an explicit
+nginx location if you need the UI.
 
-`publish()` writes events to `events:svc-ordenes`, `events:svc-stock`, and `events:svc-obs` (destinos de `EVENT_BUS_SERVICES`; `svc-productos` solo publica). Each service consumes only its own queue. This eliminates "competing consumers" bugs that occur when multiple workers share a single queue for different purposes.
+Health and documentation:
 
-### 3. Explicit Idempotency
+| Method | Path                                                                   | Purpose                                                       |
+| ------ | ---------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `GET`  | `/health`                                                              | Aggregate health from `svc-obs` (fans out to three services). |
+| `GET`  | `/health/productos`, `/health/ordenes`, `/health/stock`, `/health/obs` | Per-service health.                                           |
+| `GET`  | `/health/ready`, `/health/live`                                        | `svc-obs` readiness and liveness through nginx.               |
+| `GET`  | `/health/nginx`                                                        | nginx health.                                                 |
+| `GET`  | `/productos/docs`, `/ordenes/docs`, `/stock/docs`                      | Swagger UI, admin only.                                       |
+| `GET`  | `/metrics`                                                             | Prometheus metrics per service, internal network only.        |
 
-Each service maintains a `received_events` table. Before processing any event, it inserts the `event_id`. If it already exists, the event is discarded. This guarantees at-least-once delivery without double-processing effects (BullMQ with retries + exponential backoff).
+`Idempotency-Key` is scoped by `(operation, actor, key)`. The same key can be reused for a different
+operation, and two clients cannot collide. A replay with a different body returns 422. A replay
+with the same body returns the stored response.
 
-### 4. Trace Correlation
+## Security
 
-Every event carries a `correlationId` propagated from the original HTTP request. The `svc-obs` event log allows reconstructing the full request tree: `orden.creada → stock.reservado → orden.confirmada`.
+- nginx terminates TLS, redirects HTTP to HTTPS, and keeps `/health*` on port 80 for probes.
+- Session cookies are httpOnly, `SameSite=Strict`, and `Secure` in production. Writes through the
+  session require the `X-CSRF-Token` double-submit value.
+- API keys are compared in constant time and carry `read`, `write`, or `admin` scopes. A read-only
+  key cannot reach admin routes or Swagger.
+- Production startup fails closed if no API key and no `JWT_SECRET` are configured.
+- PostgreSQL and Redis are bound to loopback in the local stack and are not published by the
+  application services.
+- Internal PostgreSQL and Redis TLS is not implemented. Use a private network or a provider that
+  terminates TLS in front of those services.
 
-### 5. SLA as a Job, Not Client Polling
+See [SECURITY.md](SECURITY.md) for reporting and the hardening checklist, and
+[docs/threat-model.md](docs/threat-model.md) for the STRIDE analysis (Spanish).
 
-A BullMQ repeating job in `svc-obs` checks every 30s for orders in `pending` state older than 60s. These are marked as `sla_warning` and transmitted via SSE. The client does not poll.
-
----
-
-## Services
-
-| Service       | Port   | Responsibility                              |
-| ------------- | ------ | ------------------------------------------- |
-| svc-productos | 3001   | Product catalog, emit `producto.*`          |
-| svc-ordenes   | 3002   | Order state (state machine), emit `orden.*` |
-| svc-stock     | 3003   | Stock, reservations, alerts, emit `stock.*` |
-| svc-obs       | 3004   | Event log, SSE stream, SLA monitor          |
-| svc-auth      | 3005   | Dashboard login/logout, HTTP-only session   |
-| dashboard     | 3000   | Real-time observability UI (internal)       |
-| nginx         | 80/443 | Reverse proxy, TLS, header correlation      |
-
-### Key API Endpoints
-
-```text
-POST   /api/v1/auth/login                        → session cookie (httpOnly + CSRF)
-POST   /api/v1/auth/logout                       → clear session
-GET    /api/v1/auth/session                      → current dashboard session
-
-POST   /api/v1/productos                         → create product
-GET    /api/v1/productos                         → list products
-PATCH  /api/v1/productos/:id                     → update product
-DELETE /api/v1/productos/:id                     → soft-delete product
-GET    /api/v1/products                          → English alias (same service)
-
-POST   /api/v1/ordenes                           → create order (triggers event flow)
-GET    /api/v1/ordenes/:id                       → order status
-POST   /api/v1/ordenes/:id/cancelar              → cancel a pending order
-GET    /api/v1/orders                            → English alias (same service)
-
-GET    /api/v1/stock/:productoId                 → product stock
-POST   /api/v1/stock/:productoId/ajustar         → manual stock adjustment
-GET    /api/v1/stock/alertas                     → low stock alerts
-
-GET    /api/v1/obs/events/stream                 → SSE stream of all events (real-time)
-GET    /api/v1/obs/events                        → paginated event log
-GET    /api/v1/obs/sla/alerts                    → orders with SLA risks
-
-GET    /admin/productos/dlq                      → svc-productos dead-letter queue
-GET    /admin/ordenes/dlq                        → svc-ordenes dead-letter queue
-GET    /admin/stock/dlq                          → svc-stock dead-letter queue
-GET    /admin/obs/dlq                            → svc-obs dead-letter queue
-GET    /admin/<servicio>/outbox-dlq              → durable outbox delivery DLQ
-POST   /admin/<servicio>/outbox-dlq/:id/retry    → replay one outbox delivery
-
-GET    /productos/docs                           → Swagger UI (session or X-Api-Key admin)
-GET    /ordenes/docs                             → Swagger UI (session or X-Api-Key admin)
-GET    /stock/docs                               → Swagger UI (session or X-Api-Key admin)
-
-GET    http://svc-productos:3001/metrics          → internal Prometheus metrics (no auth, no host port)
-GET    /health                                   → aggregated health (nginx → svc-obs /health/aggregate)
-GET    /health/productos|ordenes|stock|obs       → health of one service
-GET    /health/ready                             → readiness (K8s)
-GET    /health/live                              → liveness (K8s)
-GET    /health/nginx                             → nginx own health
-```
-
----
-
-## Authentication & TLS
-
-- **Dashboard**: `POST /api/v1/auth/login` validates `AUTH_USERS` (scrypt) and sets
-  `erp_session` (httpOnly, SameSite=Strict, Secure) plus `erp_csrf`. Mutations
-  authenticated by cookie must send `X-CSRF-Token` (double submit).
-- **Machine-to-machine**: `X-Api-Key` with a registry in `API_KEYS`
-  (`kid` + `scopes: read|write|admin`). Two keys can coexist during rotation;
-  `ADMIN_API_KEY` remains as a full-scope legacy key. A read-only key can no
-  longer reach `/admin/*` — there is no implicit admin.
-- **Reads and SSE** require the same credentials as writes (role `lector` is
-  enough). Swagger UI and Bull Board require `admin`.
-- **TLS**: nginx terminates TLS on 443 with HSTS, redirects 80→443, and keeps
-  `/health*` on 80 for probes. Cookies are `Secure` in production.
-- Internal Postgres/Redis TLS is **not** part of this increment (see ADR 012).
-
----
-
-## Observability & System Resilience
-
-The system implements an end-to-end observability stack for real-time tracking and automated fault detection.
-
-### 1. Global Visibility
-
-![Global Visibility](docs/screenshots/dashboard_full.png)
-**Technical Context**: Real-time Event Log powered by **Server-Sent Events (SSE)**. It reconstructs the complete execution trace across all services without page reloads.
-
-### 2. Inventory Intelligence
-
-![Inventory Intelligence](docs/screenshots/stock_alert.png)
-**Technical Context**: Proactive Alerting system triggers based on configurable thresholds (e.g., 10 units). Internal events drive dynamic dashboard updates via SSE for immediate stock management.
-
-### 3. Distributed Business Logic (Error Handling)
-
-![Distributed Business Logic](docs/screenshots/out_of_stock.png)
-**Technical Context**: Distributed logic for event compensation. Failed stock reservations trigger automatic state transitions to `cancelled` in the orders service, ensuring systemic consistency across domain boundaries.
-
-### 4. SLA Monitoring & Recovery Flow
-
-Automated sequence for latency detection and state recovery.
-
-#### Step A: Order Pending
-
-![Order Pending](docs/screenshots/pending_order.png)
-Newly created orders enter a **PENDING** state while the event bus handles initial propagation.
-
-#### Step B: Critical SLA Warning
-
-![SLA Warning](docs/screenshots/sla_warning.png)
-The **SLA Monitor** (BullMQ repeatable job) detects delays exceeding 60 seconds and flags the record, alerting operators to potential service bottlenecks.
-
-#### Step C: Automated Recovery
-
-![Order Confirmed](docs/screenshots/confirmed_order.png)
-Systemic self-healing: Orders transition to **CONFIRMED** automatically as soon as downstream consumers process the accumulated backlog.
-
----
-
-## Running with Docker
-
-### Development (hot-reload)
+## Testing
 
 ```bash
-# 1-liner con Makefile o npm
-make dev              # hot-reload (tsx watch) via docker-compose.dev.yml
-# o
-npm run dev
-# o
-./scripts/dev.sh
-
-# Con file-sync automático (compose v2.22+)
-make dev-watch
-```
-
-Override `docker-compose.dev.yml` monta `services/*/src` y `packages/*` para HMR. Dashboard en Vite HMR en `http://localhost:3000`. Para entrar al dashboard genere `AUTH_USERS` (ver arriba; en dev `SESSION_COOKIE_SECURE=false` y hay una `ADMIN_API_KEY` de desarrollo). Ver `docs/adr/004-tooling-dx.md` y `docs/runbook.md`.
-
-### Production
-
-```bash
-# Producción: JWT_SECRET firma las sesiones y AUTH_USERS habilita el login.
-export ADMIN_API_KEY="$(openssl rand -hex 32)"
-export JWT_SECRET="$(openssl rand -hex 32)"
-export AUTH_USERS='[{"username":"admin","role":"admin","passwordHash":"<hash>"}]'
-docker compose up --build -d
-# o
-make up
-```
-
-Genere `passwordHash` sin poner el password en claro en el entorno:
-
-```bash
+npm ci
 npm run build:packages
-node scripts/hash-password.mjs 'una-password-larga'
+
+# Unit and contract, no Docker
+npm run test:unit
+
+# Integration with testcontainers, Docker required
+npm run test:integration --workspace=@erp/svc-ordenes
+npm run test:integration --workspace=@erp/svc-stock
+npm run test:integration --workspace=@erp/svc-productos
+
+# Dashboard
+npm --prefix dashboard ci
+npm --prefix dashboard test
+npm --prefix dashboard run build
+
+# Everything above that can run on one machine
+make test-all
 ```
 
-TLS: el stack local genera una CA y un certificado autofirmado con el servicio
-`certgen` (volumen `nginx-certs`). nginx escucha en 443, redirige 80→443 y envía
-HSTS; `/health*` sigue disponible en 80 para probes. Para confiar en la CA local:
+E2E tests need a live stack:
 
 ```bash
+docker compose up -d --build
 bash scripts/export-dev-ca.sh
-export NODE_EXTRA_CA_CERTS="$PWD/nginx/certs/ca.crt"   # E2E y curl
-# o abra https://localhost y acepte la CA una vez
+export ERP_BASE_URL=https://localhost
+export ERP_API_KEY="$(grep '^ADMIN_API_KEY=' .env | cut -d= -f2-)"
+npm run test:e2e
 ```
 
-En producción no use `certgen`: monte certificados reales en
-`/etc/nginx/certs/server.crt` y `server.key`, o use un terminador TLS externo y
-quite el listener 443 del Compose.
+The CI workflow at [.github/workflows/ci.yml](.github/workflows/ci.yml) runs lint and format,
+type-check, unit and contract tests, integration tests, Compose validation, E2E, dashboard tests,
+a nightly load job, and a dependency audit. The suite and its current counts are in
+[docs/testing.md](docs/testing.md) (Spanish).
 
-Para staging/producción usa el overlay de secretos externos. Debes materializar previamente
-los secretos Docker con los nombres indicados en `docker-compose.external-secrets.yml`; las
-aplicaciones aceptan `DATABASE_URL_FILE`, `ADMIN_API_KEY_FILE`, `API_KEYS_FILE`,
-`JWT_SECRET_FILE`, `AUTH_USERS_FILE` y `REDIS_PASSWORD_FILE` y nunca
-necesitan copiar esos valores a la definición de Compose:
+## Operations
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.external-secrets.yml up --build -d
+make up            # base stack, detached
+make logs          # follow logs
+make seed          # five deterministic products and stock rows
+make migrate       # apply migrations for the four data services
+make migrate-validate
+make backup        # pg_dump each database and verify the dump
 ```
 
-Con observabilidad y password externo de Grafana:
+The [runbook](docs/runbook.md) covers DLQ replay, outbox DLQ retry, migration rollback, SLA
+inspection, retention, backup and restore, scaling, chaos checks, and observability (Spanish). The
+[deployment guide](docs/deployment.md) covers secrets, TLS, and orchestrator requirements.
 
-```bash
-# El overlay external-secrets sustituye la password por __FILE, pero Compose
-# interpola igualmente la variable del stack base: exporta un placeholder y,
-# como el overlay de observabilidad trae su propio `name`, fija el proyecto.
-export GRAFANA_ADMIN_PASSWORD="placeholder-overridden-by-secret"
-docker compose -p inventory-erp \
-  -f docker-compose.yml \
-  -f docker-compose.external-secrets.yml \
-  -f docker-compose.observability.yml \
-  -f docker-compose.observability.external-secrets.yml up --build -d
-```
+## Limits and no-goals
 
-El stack base conserva credenciales de demostración para Postgres/Redis en desarrollo local;
-no es una configuración de producción. Los puertos de Postgres y Redis se publican solo en
-`127.0.0.1` para evitar exposición en la red. El overlay externo habilita autenticación de
-Redis; TLS de Redis queda a cargo del proveedor de infraestructura. Para Grafana usa además
-`docker-compose.observability.external-secrets.yml`, que lee
-`GF_SECURITY_ADMIN_PASSWORD__FILE` desde un secreto externo. En el stack base de demo Grafana
-**no** arranca sin `GRAFANA_ADMIN_PASSWORD` (no hay `admin/admin` por defecto).
+- Multi-tenancy, row-level tenant isolation, and per-tenant configuration.
+- OIDC, SSO, refresh tokens, self-service signup, and password reset.
+- Multi-currency conversion, exchange rates, taxes, and price lists per customer.
+- Multiple warehouses, lots, serial numbers, and fractional quantities.
+- Event sourcing with aggregate reconstruction. The project keeps the outbox and event log, not a
+  full event-sourced model.
+- Partial shipments, returns, and backorders.
+- Point-in-time recovery in the repository. Use provider snapshots or WAL archiving.
+- Helm, Kubernetes manifests, and an operator.
+- A production-grade dashboard user directory. `AUTH_USERS` is an environment list.
+- Published container images. Build them from the Dockerfiles.
 
-Sin `ADMIN_API_KEY` (o `API_KEYS`) y sin `JWT_SECRET`, los servicios fallan
-fast-closed en producción. Las lecturas, SSE y `/admin/*` también requieren
-credenciales: sesión de dashboard, Bearer JWT o `X-Api-Key` con el scope/rol
-adecuado. `GET /metrics` queda abierto solo en la red interna para el scraper.
+## Production status
 
-This starts: 4 Postgres instances, Redis, 4 Node.js services, nginx, and the React dashboard.
+The project is not production-ready out of the box. The supported runtime is a single-host Compose
+stack with development credentials, a local certificate authority, and in-process migrations. That
+is useful for a demo, a review, or a development environment, not for customer traffic.
 
-```bash
-# Verify health
-curl -k https://localhost/health                # agregado (svc-obs fan-out)
-curl -k https://localhost/health/productos
-curl -k https://localhost/health/ordenes
-curl -k https://localhost/health/stock
-curl -k https://localhost/health/obs
-docker compose exec -T svc-productos wget -qO- http://127.0.0.1:3001/metrics | head -20
+Before a production deployment, at minimum:
 
-# Observabilidad (Fase 6). Grafana exige password: no hay admin/admin por defecto.
-export GRAFANA_ADMIN_PASSWORD="$(openssl rand -base64 24)"
-docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
-open http://127.0.0.1:9090   # Prometheus
-open http://127.0.0.1:3005   # Grafana (usuario admin + GRAFANA_ADMIN_PASSWORD)
-open http://127.0.0.1:9093   # Alertmanager
-open http://127.0.0.1:3100/ready  # Loki
-open http://127.0.0.1:3200/status # Tempo
+1. Replace every default credential and set `NODE_ENV=production`.
+2. Use managed PostgreSQL 16 and Redis, one database per data service, with backups and a tested
+   restore.
+3. Mount a real TLS certificate at the edge and remove `certgen`.
+4. Store secrets in a secret manager or a file referenced by `*_FILE`.
+5. Set `JWT_SECRET`, one of `ADMIN_API_KEY` or `API_KEYS`, and `AUTH_USERS` with scrypt hashes.
+6. Set `ERP_CURRENCY` if it is not USD.
+7. Run migrations as a pre-deploy job and use per-service readiness probes.
+8. Configure Prometheus scraping, log collection, and an OTLP endpoint if you need traces.
+9. Run the integration, E2E, and load tests against a production-like environment.
+10. Review [ADR 016](docs/adr/016-despliegue-portable.md) and [SECURITY.md](SECURITY.md).
 
-# View the dashboard (TLS + login)
-open https://localhost
+## Documentation
 
-# Swagger docs are restricted to admin credentials
-curl -k -H "X-Api-Key: $ADMIN_API_KEY" https://localhost/productos/docs/json
-curl -k -H "X-Api-Key: $ADMIN_API_KEY" https://localhost/ordenes/docs/json
-curl -k -H "X-Api-Key: $ADMIN_API_KEY" https://localhost/stock/docs/json
+- [Documentation index](docs/README.md)
+- [Configuration](docs/configuration.md)
+- [Architecture](docs/architecture.md)
+- [Deployment](docs/deployment.md)
+- [Development](docs/development.md)
+- [Testing](docs/testing.md)
+- [Runbook](docs/runbook.md)
+- [SLOs](docs/slo.md)
+- [Threat model](docs/threat-model.md)
+- [Architecture decision records](docs/adr/)
 
-# Seeds determinísticos (Fase 1)
-make seed
-./scripts/seed.sh
-```
+## Contributing
 
-### Tooling
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Security
+issues go through [SECURITY.md](SECURITY.md), not a public issue. For usage questions and scoped
+support, see [SUPPORT.md](SUPPORT.md). Changes are tracked in [CHANGELOG.md](CHANGELOG.md).
 
-```bash
-make type-check   # tsc en todos los workspaces
-make lint         # eslint flat config
-make lint-fix
-make format       # prettier --write
-make format-check # prettier --check (CI)
-make test         # unit + contract (build de paquetes incluido)
-make migrate      # migraciones en los 4 servicios (DATABASE_URL por servicio)
-make migrate-validate # valida checksums
-make compose-check    # config de base, dev, obs y secrets
-make backup / make restore BACKUP_DIR=...
-```
-
-La CLI de migraciones (`services/*/src/db/migrate-cli.ts`) soporta `up` (default) y
-`validate`, aplica SQL + registro en una transacción y usa advisory lock con timeout de 15s.
-Ver `docs/runbook.md#4-rollback-de-migración-de-base-de-datos`.
-
----
-
-## E2E Testing
-
-Tests run against real services in Docker to verify the complete flow:
-
-```bash
-# Ensure services are running
-docker compose up -d
-
-# Run tests
-cd tests/e2e && npm install && npm run test:e2e
-```
-
-Verifications include:
-
-1. Create product → stock automatically initialized via event.
-2. Adjust stock.
-3. Create order → initial state `pending`.
-4. Order transitions to `confirmed` (via BullMQ events).
-5. Stock decremented by the correct amount.
-6. `svc-obs` recorded the complete event chain.
-
-It also verifies failure flows: when stock is insufficient, the order transitions to `cancelled` and `svc-obs` logs `stock.insuficiente`.
-
----
-
-## CI/CD
-
-GitHub Actions (Node 22, acciones fijadas por SHA) ejecuta:
-
-- `lint`: ESLint + Prettier.
-- `type-check`: `tsc -b` en paquetes, servicios y dashboard.
-- `dashboard`: tests y build de Vite.
-- `unit`: compila todos los paquetes compartidos, corre los unit tests con coverage de
-  los 4 servicios y los contract tests.
-- `integration`: testcontainers para svc-ordenes, svc-stock y svc-productos.
-- `compose`: valida `docker compose config` (base, dev, obs, secrets), nginx,
-  Prometheus/Alertmanager y hace un smoke de Prometheus + Alertmanager.
-- `e2e`: levanta el stack, espera `/health/*` y ejecuta Supertest.
-- `load`: nightly o `workflow_dispatch`, siembra datos y corre k6.
-- `audit`: `npm audit --omit=dev --audit-level=critical`.
-
-Ver `.github/workflows/ci.yml`.
-
----
-
-## Additional Documentation
-
-- [ADR #001](docs/adr/001-db-por-servicio.md) — Database per service
-- [ADR #002](docs/adr/002-state-machine-ordenes.md) — Explicit state machine for orders
-- [ADR #003](docs/adr/003-event-bus-vs-http.md) — Event bus vs synchronous HTTP
-- [ADR #004](docs/adr/004-tooling-dx.md) — Tooling y DX unificados (Fase 1)
-- [ADR #005](docs/adr/005-seguridad-por-capas.md) — Seguridad por capas (Fase 2)
-- [ADR #006](docs/adr/006-outbox-pattern.md) — Outbox transaccional y relay (Fase 3)
-- [ADR #007](docs/adr/007-retencion-datos.md) — Retención y migraciones (Fase 4)
-- [ADR #008](docs/adr/008-resiliencia-escalabilidad.md) — Resiliencia y escalabilidad (Fase 5)
-- [ADR #009](docs/adr/009-observabilidad.md) — Observabilidad (Fase 6)
-- [ADR #010](docs/adr/010-estrategia-testing.md) — Estrategia de testing (Fase 7)
-- [ADR #011](docs/adr/011-dashboard-stack.md) — Dashboard stack
-- [Runbook](docs/runbook.md) — Operación, DLQ, backup/restore
-- [Testing](docs/testing.md) — Pirámide de tests y CI
-- [SLOs](docs/slo.md) — SLOs y dashboards
-- [Threat Model](docs/threat-model.md) — STRIDE y flujos críticos
+The project is MIT licensed. See [LICENSE](LICENSE).
