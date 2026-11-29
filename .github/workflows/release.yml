@@ -1,0 +1,251 @@
+# Publishes the six container images to GHCR and creates a GitHub Release from
+# a SemVer tag. The workflow-scoped GITHUB_TOKEN is the only credential.
+# There is deliberately no pull_request trigger, so fork pull requests can never
+# publish packages or releases.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing SemVer tag to release (for example v1.2.3). Defaults to the ref the run starts from."
+        required: false
+        type: string
+      push_images:
+        description: "Push images to GHCR, generate SBOMs, and create the GitHub Release"
+        required: false
+        default: true
+        type: boolean
+
+# Least privilege by default; each job narrows or widens this explicitly.
+permissions:
+  contents: read
+
+# Never cancel a release halfway through a push. The group is per ref, so a tag
+# or branch can only have one release run at a time.
+concurrency:
+  group: release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  prepare:
+    name: Resolve release metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      major_minor: ${{ steps.meta.outputs.major_minor }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      push_images: ${{ steps.meta.outputs.push_images }}
+      image_prefix: ${{ steps.meta.outputs.image_prefix }}
+    steps:
+      - name: Validate tag and derive image metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PUSH_IMAGES: ${{ inputs.push_images }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          tag="${INPUT_TAG:-$REF_NAME}"
+          if [ "${EVENT_NAME}" = "push" ]; then
+            push_images=true
+          else
+            push_images="${INPUT_PUSH_IMAGES:-true}"
+          fi
+
+          if ! printf '%s' "${tag}" | grep -Eq \
+            '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'; then
+            echo "::error::'${tag}' is not a SemVer tag like v1.2.3 or v1.2.3-rc.1."
+            exit 1
+          fi
+
+          # workflow_dispatch may point at a branch; fail before the matrix starts
+          # if the requested tag does not exist in this repository.
+          if [ "${EVENT_NAME}" != "push" ]; then
+            if ! gh api "repos/${REPO}/git/ref/tags/${tag}" >/dev/null 2>&1; then
+              echo "::error::Tag ${tag} does not exist in ${REPO}. Push the tag or pass an existing one."
+              exit 1
+            fi
+          fi
+
+          version="${tag#v}"
+          core="${version%%-*}"
+          major_minor="${core%.*}"
+          prerelease=false
+          case "${version}" in
+            *-*) prerelease=true ;;
+          esac
+
+          # Docker image references must be lowercase, while GitHub repository
+          # names are case-insensitive and may contain uppercase letters.
+          image_prefix="${REGISTRY}/$(printf '%s' "${REPO}" | tr '[:upper:]' '[:lower:]')"
+
+          {
+            echo "tag=${tag}"
+            echo "version=${version}"
+            echo "major_minor=${major_minor}"
+            echo "prerelease=${prerelease}"
+            echo "push_images=${push_images}"
+            echo "image_prefix=${image_prefix}"
+          } >> "$GITHUB_OUTPUT"
+
+  images:
+    name: Image ${{ matrix.image }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: svc-productos
+            dockerfile: services/svc-productos/Dockerfile
+          - image: svc-ordenes
+            dockerfile: services/svc-ordenes/Dockerfile
+          - image: svc-stock
+            dockerfile: services/svc-stock/Dockerfile
+          - image: svc-obs
+            dockerfile: services/svc-obs/Dockerfile
+          - image: svc-auth
+            dockerfile: services/svc-auth/Dockerfile
+          - image: dashboard
+            dockerfile: dashboard/Dockerfile
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+          persist-credentials: false
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Log in to GHCR
+        if: needs.prepare.outputs.push_images == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Compute image tags
+        id: meta
+        env:
+          IMAGE_PREFIX: ${{ needs.prepare.outputs.image_prefix }}
+          IMAGE: ${{ matrix.image }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          MAJOR_MINOR: ${{ needs.prepare.outputs.major_minor }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          ref="${IMAGE_PREFIX}/${IMAGE}"
+          {
+            echo "tags<<EOF"
+            echo "${ref}:${VERSION}"
+            echo "${ref}:${MAJOR_MINOR}"
+            if [ "${PRERELEASE}" != "true" ]; then
+              echo "${ref}:latest"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      # The Dockerfiles copy repository-root paths, so the build context is the
+      # repository root for all six images; only the Dockerfile path differs.
+      - name: Build and push multi-arch image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64,linux/arm64
+          push: ${{ needs.prepare.outputs.push_images == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          provenance: mode=max
+          sbom: true
+
+      # BuildKit attestations live in the registry image index and are not
+      # downloadable artifacts. Generate a standalone SPDX document as well.
+      - name: Generate SPDX SBOM
+        if: needs.prepare.outputs.push_images == 'true'
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ needs.prepare.outputs.image_prefix }}/${{ matrix.image }}@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          output-file: sbom-${{ matrix.image }}.spdx.json
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ github.token }}
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Upload SPDX SBOM artifact
+        if: needs.prepare.outputs.push_images == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sbom-${{ matrix.image }}
+          path: sbom-${{ matrix.image }}.spdx.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  release:
+    name: GitHub Release
+    needs: [prepare, images]
+    if: needs.prepare.outputs.push_images == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download SBOM artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: sbom-*
+          path: sboms
+          merge-multiple: true
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(sboms/*.spdx.json)
+          if [ "${#assets[@]}" -eq 0 ]; then
+            echo "::error::No SBOM assets were downloaded."
+            exit 1
+          fi
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${assets[@]}" --clobber
+          else
+            args=(--verify-tag --generate-notes --title "${TAG}")
+            if [ "${PRERELEASE}" = "true" ]; then
+              args+=(--prerelease)
+            fi
+            gh release create "${TAG}" "${assets[@]}" "${args[@]}"
+          fi
