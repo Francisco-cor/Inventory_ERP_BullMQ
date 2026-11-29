@@ -1,0 +1,73 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Single-node demo overlay for kind/minikube. PostgreSQL and Redis are still
+# external: run only the Compose dependencies and point the Secret at them.
+# See docs/kubernetes.md ("Local demo with kind or minikube") for the exact
+# commands, including the loopback caveat.
+namespace: inventory-erp
+
+resources:
+  - ../../base
+
+# One replica of everything: no PDBs, no spread, less memory.
+replicas:
+  - name: svc-productos
+    count: 1
+  - name: svc-ordenes
+    count: 1
+  - name: svc-stock
+    count: 1
+  - name: svc-obs
+    count: 1
+  - name: svc-auth
+    count: 1
+  - name: dashboard
+    count: 1
+  - name: nginx
+    count: 1
+
+patches:
+  - path: patch-configmap.yaml
+    target:
+      kind: ConfigMap
+      name: erp-config
+  - path: patch-nginx-service.yaml
+    target:
+      kind: Service
+      name: nginx
+  - path: patch-ingress.yaml
+    target:
+      group: networking.k8s.io
+      version: v1
+      kind: Ingress
+      name: nginx
+  # A PodDisruptionBudget with one replica and minAvailable: 1 blocks every
+  # node drain. The base budgets are only meaningful with two or more replicas.
+  - target:
+      kind: PodDisruptionBudget
+      name: svc-ordenes
+    patch: |-
+      $patch: delete
+      apiVersion: policy/v1
+      kind: PodDisruptionBudget
+      metadata:
+        name: svc-ordenes
+  - target:
+      kind: PodDisruptionBudget
+      name: svc-stock
+    patch: |-
+      $patch: delete
+      apiVersion: policy/v1
+      kind: PodDisruptionBudget
+      metadata:
+        name: svc-stock
+  - target:
+      kind: PodDisruptionBudget
+      name: nginx
+    patch: |-
+      $patch: delete
+      apiVersion: policy/v1
+      kind: PodDisruptionBudget
+      metadata:
+        name: nginx

@@ -1,0 +1,9 @@
+# JSON 6902 patch: change the example host without duplicating the Ingress.
+# erp.localhost resolves to 127.0.0.1 in browsers on most systems. The
+# certificate in erp-nginx-tls must cover this name.
+- op: replace
+  path: /spec/rules/0/host
+  value: erp.localhost
+- op: replace
+  path: /spec/tls/0/hosts/0
+  value: erp.localhost

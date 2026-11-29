@@ -1,0 +1,66 @@
+# Non-secret runtime configuration. Values are derived from the documented
+# contract in docs/configuration.md and .env.example.
+#
+# Keys that MUST come from a Secret (never here):
+#   DATABASE_URL per data service, JWT_SECRET, ADMIN_API_KEY or API_KEYS,
+#   AUTH_USERS, REDIS_PASSWORD, and the TLS key pair for nginx.
+#
+# REDIS_HOST and the database hosts below are placeholders for externally
+# managed services. Override them per environment (overlay patch or a
+# replacement ConfigMap) before deploying.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: erp-config
+  labels:
+    app.kubernetes.io/name: erp-config
+    app.kubernetes.io/part-of: inventory-erp
+    app.kubernetes.io/managed-by: kustomize
+data:
+  # Service runtime
+  NODE_ENV: "production"
+  HOST: "0.0.0.0"
+  ERP_CURRENCY: "USD"
+  LOG_LEVEL: "info"
+  SESSION_TTL_SECONDS: "28800"
+  SESSION_COOKIE_SECURE: "true"
+
+  # External dependencies
+  REDIS_HOST: "redis.example.internal"
+  REDIS_PORT: "6379"
+
+  # In-cluster service discovery (Kubernetes DNS for the Services in this base)
+  PRODUCTOS_SERVICE_URL: "http://svc-productos:3001"
+  PRODUCTOS_HEALTH_URL: "http://svc-productos:3001/health"
+  ORDENES_HEALTH_URL: "http://svc-ordenes:3002/health"
+  STOCK_HEALTH_URL: "http://svc-stock:3003/health"
+
+  # Event bus and outbox
+  EVENT_BUS_SERVICES: "svc-ordenes,svc-stock,svc-obs"
+  OUTBOX_POLL_INTERVAL_MS: "500"
+  OUTBOX_LEASE_MS: "30000"
+  OUTBOX_MAX_ATTEMPTS: "20"
+
+  # Catalog dependency and database tuning
+  CATALOG_REQUEST_TIMEOUT_MS: "1500"
+  DB_POOL_MAX: "10"
+  DB_STATEMENT_TIMEOUT_MS: "5000"
+  DB_IDLE_TX_TIMEOUT_MS: "30000"
+  DB_QUERY_TIMEOUT_MS: "5000"
+  RETENTION_DAYS: "90"
+
+  # Stock and SLA
+  STOCK_ALERTA_UMBRAL: "10"
+  SLA_THRESHOLD_SECONDS: "60"
+  SLA_CHECK_INTERVAL_MS: "30000"
+  SLA_LOCK_TTL_MS: "120000"
+
+  # svc-obs with more than one replica requires the Redis SSE adapter.
+  SSE_ADAPTER: "redis"
+  SSE_MAX_CLIENTS: "100"
+  HEALTH_AGGREGATE_TIMEOUT_MS: "2000"
+
+  # Tracing is opt-in. Set OTEL_ENABLED=true and point
+  # OTEL_EXPORTER_OTLP_ENDPOINT at a collector in an overlay if one exists.
+  OTEL_ENABLED: "false"
+  OTEL_DIAG: "0"

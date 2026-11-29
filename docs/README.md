@@ -15,6 +15,8 @@ translation of the English one.
   or an event, debugging, and the test commands.
 - [Deployment](deployment.md): the Compose stacks, ports, TLS, secrets, migrations, and the
   requirements for Kubernetes or another orchestrator.
+- [Kubernetes](kubernetes.md): Kustomize base and overlays, external database contract, probes,
+  network policies, and the limitations of the provided manifests.
 
 ## Understand the system
 

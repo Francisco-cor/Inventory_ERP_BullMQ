@@ -1,0 +1,57 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Production-shaped overlay. The registry, tag, and hostname are placeholders:
+# replace them with the registry and release tag produced by the pipeline, and
+# pin the resulting digests before deploying. PostgreSQL and Redis remain
+# external, managed services.
+namespace: inventory-erp
+
+resources:
+  - ../../base
+
+replicas:
+  - name: svc-productos
+    count: 3
+  - name: svc-ordenes
+    count: 3
+  - name: svc-stock
+    count: 3
+  - name: svc-obs
+    count: 3
+  - name: svc-auth
+    count: 3
+  - name: dashboard
+    count: 2
+  - name: nginx
+    count: 3
+
+images:
+  - name: inventory-erp/svc-productos
+    newName: ghcr.io/example/inventory-erp/svc-productos
+    newTag: "1.0.0"
+  - name: inventory-erp/svc-ordenes
+    newName: ghcr.io/example/inventory-erp/svc-ordenes
+    newTag: "1.0.0"
+  - name: inventory-erp/svc-stock
+    newName: ghcr.io/example/inventory-erp/svc-stock
+    newTag: "1.0.0"
+  - name: inventory-erp/svc-obs
+    newName: ghcr.io/example/inventory-erp/svc-obs
+    newTag: "1.0.0"
+  - name: inventory-erp/svc-auth
+    newName: ghcr.io/example/inventory-erp/svc-auth
+    newTag: "1.0.0"
+  - name: inventory-erp/dashboard
+    newName: ghcr.io/example/inventory-erp/dashboard
+    newTag: "1.0.0"
+
+patches:
+  # The base host is a placeholder; a real deployment must change both the
+  # rule and the TLS hosts (and issue a certificate for the new name).
+  - path: patch-ingress.yaml
+    target:
+      group: networking.k8s.io
+      version: v1
+      kind: Ingress
+      name: nginx

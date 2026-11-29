@@ -1,0 +1,8 @@
+# JSON 6902 patch: replace the base example host. Replace this placeholder
+# with the real deployment hostname and make erp-nginx-tls cover it.
+- op: replace
+  path: /spec/rules/0/host
+  value: inventory.example.com
+- op: replace
+  path: /spec/tls/0/hosts/0
+  value: inventory.example.com

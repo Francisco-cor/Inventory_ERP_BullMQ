@@ -1,0 +1,199 @@
+# Ingress isolation. Egress is intentionally NOT default-denied: the services
+# connect to external PostgreSQL and Redis, whose addresses and ports are
+# environment-specific. If you add an egress default-deny, allow DNS to
+# kube-system and the provider endpoints explicitly. See docs/kubernetes.md.
+#
+# Kubelet caveat: probes arrive from the node, not from a pod. Several CNIs
+# enforce ingress policy for that traffic, which would block every probe in
+# this namespace. If your CNI does that, add an allowance for the node CIDR on
+# the probe ports, for example:
+#
+#   ingress:
+#     - from:
+#         - ipBlock:
+#             cidr: 10.0.0.0/8
+#       ports:
+#         - port: 3001
+#         - port: 3002
+#         - port: 3003
+#         - port: 3004
+#         - port: 3005
+#
+# The alternative is exec probes; httpGet probes are used because the kubelet
+# does not need a shell or HTTP client inside the image.
+---
+# Deny all ingress by default. Every allowance below is explicit.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  labels:
+    app.kubernetes.io/name: default-deny-ingress
+    app.kubernetes.io/part-of: inventory-erp
+    app.kubernetes.io/managed-by: kustomize
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+# The Ingress controller (and any other client) may reach the edge proxy. The
+# edge proxy is the only workload exposed through a Service of type ClusterIP
+# behind the Ingress; restricting its sources is a cluster-specific policy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-to-nginx
+  labels:
+    app.kubernetes.io/name: allow-ingress-to-nginx
+    app.kubernetes.io/part-of: inventory-erp
+    app.kubernetes.io/managed-by: kustomize
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: nginx
+      app.kubernetes.io/instance: inventory-erp
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - port: 8080
+          protocol: TCP
+        - port: 8443
+          protocol: TCP
+---
+# nginx is the only client that may reach the application workloads.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-nginx-to-apps
+  labels:
+    app.kubernetes.io/name: allow-nginx-to-apps
+    app.kubernetes.io/part-of: inventory-erp
+    app.kubernetes.io/managed-by: kustomize
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - backend
+          - frontend
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: nginx
+              app.kubernetes.io/instance: inventory-erp
+      ports:
+        - port: 3000
+          protocol: TCP
+        - port: 3001
+          protocol: TCP
+        - port: 3002
+          protocol: TCP
+        - port: 3003
+          protocol: TCP
+        - port: 3004
+          protocol: TCP
+        - port: 3005
+          protocol: TCP
+---
+# svc-obs fans out to the other data services for /health/aggregate.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-obs-health-fanout
+  labels:
+    app.kubernetes.io/name: allow-obs-health-fanout
+    app.kubernetes.io/part-of: inventory-erp
+    app.kubernetes.io/managed-by: kustomize
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values:
+          - svc-productos
+          - svc-ordenes
+          - svc-stock
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: svc-obs
+              app.kubernetes.io/instance: inventory-erp
+      ports:
+        - port: 3001
+          protocol: TCP
+        - port: 3002
+          protocol: TCP
+        - port: 3003
+          protocol: TCP
+---
+# svc-ordenes validates the price snapshot against svc-productos over HTTP.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ordenes-catalog
+  labels:
+    app.kubernetes.io/name: allow-ordenes-catalog
+    app.kubernetes.io/part-of: inventory-erp
+    app.kubernetes.io/managed-by: kustomize
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: svc-productos
+      app.kubernetes.io/instance: inventory-erp
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: svc-ordenes
+              app.kubernetes.io/instance: inventory-erp
+      ports:
+        - port: 3001
+          protocol: TCP
+---
+# Optional: scrape /metrics from the data services. Prometheus is not part of
+# this base. It assumes a namespace labelled kubernetes.io/metadata.name:
+# monitoring (set automatically by Kubernetes) and a scraper in that namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-metrics-scrape
+  labels:
+    app.kubernetes.io/name: allow-metrics-scrape
+    app.kubernetes.io/part-of: inventory-erp
+    app.kubernetes.io/managed-by: kustomize
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values:
+          - svc-productos
+          - svc-ordenes
+          - svc-stock
+          - svc-obs
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - port: 3001
+          protocol: TCP
+        - port: 3002
+          protocol: TCP
+        - port: 3003
+          protocol: TCP
+        - port: 3004
+          protocol: TCP

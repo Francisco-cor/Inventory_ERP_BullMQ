@@ -1,0 +1,39 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Namespace for every workload. This base does not create PostgreSQL or Redis:
+# both are external dependencies. See docs/kubernetes.md.
+namespace: inventory-erp
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: inventory-erp
+      app.kubernetes.io/managed-by: kustomize
+    includeSelectors: false
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - deployments/svc-productos.yaml
+  - deployments/svc-ordenes.yaml
+  - deployments/svc-stock.yaml
+  - deployments/svc-obs.yaml
+  - deployments/svc-auth.yaml
+  - deployments/dashboard.yaml
+  - deployments/nginx.yaml
+  - services.yaml
+  - ingress.yaml
+  - networkpolicy.yaml
+  - pdb.yaml
+
+# The edge proxy uses a vendored copy of nginx/nginx.conf with the cluster DNS
+# resolver and unprivileged ports 8080/8443. The content hash rolls the nginx
+# pods whenever the file changes.
+configMapGenerator:
+  - name: nginx-config
+    files:
+      - nginx/nginx.conf
+
+# secret.example.yaml is intentionally NOT a resource. It is a template with
+# placeholder values only. Create erp-secrets and erp-nginx-tls before applying
+# this base; see docs/kubernetes.md.

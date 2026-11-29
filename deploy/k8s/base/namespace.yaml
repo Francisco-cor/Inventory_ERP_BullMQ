@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: inventory-erp
+  labels:
+    app.kubernetes.io/name: inventory-erp
+    app.kubernetes.io/part-of: inventory-erp
+    app.kubernetes.io/managed-by: kustomize
+    # Every pod in this base is compatible with the restricted Pod Security
+    # Standard: non-root, no added capabilities, RuntimeDefault seccomp, and no
+    # host namespaces or host paths. See docs/kubernetes.md.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+  annotations:
+    kubernetes.io/description: Inventory ERP stateless workloads; PostgreSQL and Redis are external.

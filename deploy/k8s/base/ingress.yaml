@@ -1,0 +1,41 @@
+# Public entry point. The Ingress controller terminates client TLS and
+# re-encrypts to nginx, which owns the routing, rate limits, correlation
+# headers, and the application TLS listener.
+#
+# The backend-protocol annotation and the timeouts below are ingress-nginx
+# specific. With another controller, replace the annotations and keep the
+# Service target: port 443 on nginx.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: nginx
+  labels:
+    app.kubernetes.io/name: nginx
+    app.kubernetes.io/instance: inventory-erp
+    app.kubernetes.io/component: edge
+    app.kubernetes.io/part-of: inventory-erp
+    app.kubernetes.io/managed-by: kustomize
+  annotations:
+    nginx.ingress.kubernetes.io/backend-protocol: "HTTPS"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "256k"
+    # SSE stays open for a long time; the default 60s read timeout would cut it.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "86400"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - erp.example.com
+      secretName: erp-nginx-tls
+  rules:
+    - host: erp.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: nginx
+                port:
+                  number: 443
