@@ -5,7 +5,7 @@ COMPOSE_BASE := docker compose
 COMPOSE_DEV  := docker compose -f docker-compose.yml -f docker-compose.dev.yml
 COMPOSE_OBS  := docker compose -f docker-compose.yml -f docker-compose.observability.yml
 
-.PHONY: help dev dev-watch up down down-v restart logs logs-obs ps build type-check lint lint-fix format format-check test test-unit test-all doctor demo seed seed-large backup restore migrate compose-check chaos chaos-scale obs-up obs-down obs-logs clean
+.PHONY: help dev dev-watch up down down-v restart logs logs-obs ps build type-check lint lint-fix format format-check test test-unit test-all doctor demo seed seed-large backup restore migrate compose-check chaos chaos-scale restore-drill obs-up obs-down obs-logs clean
 
 help: ## Muestra esta ayuda
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -109,6 +109,9 @@ compose-check: ## Valida sintaxis de las combinaciones documentadas de Compose
 
 chaos: ## Chaos test — mata svc-stock mid-saga y verifica recuperación
 	@bash tests/chaos/kill-stock.sh
+
+restore-drill: ## Restore drill en Postgres efímero (uso: make restore-drill BACKUP_DIR=./backups/...)
+	@bash scripts/restore-drill.sh $(BACKUP_DIR)
 
 chaos-scale: ## Verifica escalado horizontal y health de svc-obs (2 réplicas)
 	@test -n "$(ERP_API_KEY)" || (echo "ERP_API_KEY es obligatorio"; exit 1)

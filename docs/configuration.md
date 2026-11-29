@@ -59,10 +59,9 @@ units as JSON numbers. Internal arithmetic uses integer cents to keep bounds and
 explicit. The dashboard formatting is planned to become locale-aware; see
 [ADR 013](adr/013-dinero-y-moneda.md).
 
-The base and development Compose files do not currently pass `ERP_CURRENCY`, so the stack runs
-with the `USD` default. For another currency, add `ERP_CURRENCY` to the environment of
-`svc-productos`, `svc-ordenes`, `svc-stock`, and `svc-obs` in your deployment manifest, or in
-Compose once the file interpolates it. The default applies when it is absent.
+The Compose files interpolate `ERP_CURRENCY` as `${ERP_CURRENCY:-USD}` for the data services, so
+the default is `USD`. For another currency, set it in `.env`, the shell environment, or the
+deployment manifest. The default applies when it is absent.
 
 ## Authentication and sessions
 
@@ -181,7 +180,7 @@ Check `docker compose exec redis redis-cli KEYS 'events-*'` after changing it.
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | empty   | Fallback endpoint when `OTEL_EXPORTER_OTLP_ENDPOINT` is unset.                                  |
 | `OTEL_DIAG`                          | empty   | `1` enables OpenTelemetry diagnostics.                                                          |
 
-The base Compose file sets `OTEL_ENABLED=false`. The observability overlay adds the collector and
+The base Compose file defaults `OTEL_ENABLED` to `false`; set it to `true` to export traces. The observability overlay adds the collector and
 the tracing backends. Metrics are exposed by each service on an unauthenticated `/metrics` route
 inside the Docker network; do not publish that route.
 
@@ -190,25 +189,26 @@ inside the Docker network; do not publish that route.
 These variables are not part of the service schema. They configure Compose, the scripts, or the
 local test runners.
 
-| Variable                                                                | Default                                                                | Used by                                                                      |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `COMPOSE_PROJECT_NAME`                                                  | `inventory-erp`                                                        | Compose project name.                                                        |
-| `ERP_SECRET_PREFIX`                                                     | `inventory-erp`                                                        | Prefix for external secret names in the overlay.                             |
-| `GRAFANA_ADMIN_USER`                                                    | `admin`                                                                | Observability overlay.                                                       |
-| `GRAFANA_ADMIN_PASSWORD`                                                | none, required                                                         | Observability overlay. Compose refuses to start Grafana without it.          |
-| `PRODUCTOS_DATABASE_URL`                                                | `postgres://productos_user:productos_pass@127.0.0.1:5433/productos_db` | `scripts/seed.sh`, `scripts/migrate.sh`, and host-side tooling.              |
-| `ORDENES_DATABASE_URL`                                                  | `postgres://ordenes_user:ordenes_pass@127.0.0.1:5434/ordenes_db`       | Same.                                                                        |
-| `STOCK_DATABASE_URL`                                                    | `postgres://stock_user:stock_pass@127.0.0.1:5435/stock_db`             | Same.                                                                        |
-| `OBS_DATABASE_URL`                                                      | `postgres://obs_user:obs_pass@127.0.0.1:5436/obs_db`                   | Same.                                                                        |
-| `PRODUCTOS_DB_NAME`, `PRODUCTOS_DB_USER`, `PRODUCTOS_DB_PASS`           | `productos_db`, `productos_user`, `productos_pass`                     | `scripts/backup.sh`, `scripts/restore.sh`.                                   |
-| `ORDENES_DB_*`, `STOCK_DB_*`, `OBS_DB_*`                                | matching `*_db`, `*_user`, `*_pass`                                    | Same.                                                                        |
-| `PORT_PRODUCTOS`, `PORT_ORDENES`, `PORT_STOCK`, `PORT_OBS`, `PORT_AUTH` | 3001 to 3005                                                           | Local documentation and tooling. The Compose services set `PORT` explicitly. |
-| `CHOKIDAR_USEPOLLING`, `CHOKIDAR_INTERVAL`                              | empty, `300`                                                           | Development overlay file watching.                                           |
-| `VITE_PROXY_TARGET`                                                     | `https://nginx`                                                        | Development dashboard proxy.                                                 |
-| `NODE_EXTRA_CA_CERTS`                                                   | empty                                                                  | Node clients that need to trust the local development CA.                    |
-| `ERP_BASE_URL`                                                          | `https://localhost`                                                    | E2E tests and load tests.                                                    |
-| `ERP_API_KEY`                                                           | empty                                                                  | E2E tests and `make chaos-scale`.                                            |
-| `ERP_CA_CERT`                                                           | `../../nginx/certs/ca.crt`                                             | E2E tests, relative to `tests/e2e`.                                          |
+| Variable                                                                | Default                                                                | Used by                                                             |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `COMPOSE_PROJECT_NAME`                                                  | `inventory-erp`                                                        | Compose project name.                                               |
+| `ERP_SECRET_PREFIX`                                                     | `inventory-erp`                                                        | Prefix for external secret names in the overlay.                    |
+| `GRAFANA_ADMIN_USER`                                                    | `admin`                                                                | Observability overlay.                                              |
+| `GRAFANA_ADMIN_PASSWORD`                                                | none, required                                                         | Observability overlay. Compose refuses to start Grafana without it. |
+| `ERP_TLS_CERTS_DIR`                                                     | `./certs`                                                              | Production overlay. Directory with `server.crt` and `server.key`.   |
+| `PRODUCTOS_DATABASE_URL`                                                | `postgres://productos_user:productos_pass@127.0.0.1:5433/productos_db` | `scripts/seed.sh`, `scripts/migrate.sh`, and host-side tooling.     |
+| `ORDENES_DATABASE_URL`                                                  | `postgres://ordenes_user:ordenes_pass@127.0.0.1:5434/ordenes_db`       | Same.                                                               |
+| `STOCK_DATABASE_URL`                                                    | `postgres://stock_user:stock_pass@127.0.0.1:5435/stock_db`             | Same.                                                               |
+| `OBS_DATABASE_URL`                                                      | `postgres://obs_user:obs_pass@127.0.0.1:5436/obs_db`                   | Same.                                                               |
+| `PRODUCTOS_DB_NAME`, `PRODUCTOS_DB_USER`, `PRODUCTOS_DB_PASS`           | `productos_db`, `productos_user`, `productos_pass`                     | `scripts/backup.sh`, `scripts/restore.sh`.                          |
+| `ORDENES_DB_*`, `STOCK_DB_*`, `OBS_DB_*`                                | matching `*_db`, `*_user`, `*_pass`                                    | Same.                                                               |
+| `PORT_PRODUCTOS`, `PORT_ORDENES`, `PORT_STOCK`, `PORT_OBS`, `PORT_AUTH` | 3001 to 3005                                                           | Compose interpolates each service `PORT` from these values.         |
+| `CHOKIDAR_USEPOLLING`, `CHOKIDAR_INTERVAL`                              | empty, `300`                                                           | Development overlay file watching.                                  |
+| `VITE_PROXY_TARGET`                                                     | `https://nginx`                                                        | Development dashboard proxy.                                        |
+| `NODE_EXTRA_CA_CERTS`                                                   | empty                                                                  | Node clients that need to trust the local development CA.           |
+| `ERP_BASE_URL`                                                          | `https://localhost`                                                    | E2E tests and load tests.                                           |
+| `ERP_API_KEY`                                                           | empty                                                                  | E2E tests and `make chaos-scale`.                                   |
+| `ERP_CA_CERT`                                                           | `../../nginx/certs/ca.crt`                                             | E2E tests, relative to `tests/e2e`.                                 |
 
 ### Direct reads outside the schema
 
@@ -235,6 +235,8 @@ A production deployment must set at least:
 - `AUTH_USERS` if the dashboard is enabled.
 - `REDIS_PASSWORD` if Redis is not on a trusted private network.
 - `SESSION_COOKIE_SECURE=true` and TLS at the edge.
+- The production overlay, or an equivalent set of overrides that removes the demo credentials and
+  stops publishing PostgreSQL and Redis on the host.
 - A real `GRAFANA_ADMIN_PASSWORD` if the observability overlay is used.
 
 Do not reuse the values in `.env.example`. Generate secrets with `openssl rand -hex 32` and store
