@@ -113,14 +113,18 @@ This section collects the open-source readiness work and the domain contract cha
   a correct client `versionPrecio` used to receive a spurious 409.
 - `scripts/restore-drill.sh` resolves the backup directory to an absolute path, because Docker bind
   mounts reject the relative path used in the documented invocation.
+- The nginx admin locations rewrite the service prefix before proxying, so
+  `/admin/ordenes/outbox-dlq` reaches `/admin/outbox-dlq` instead of a 404. Bull Board is reachable
+  again at `/admin/ordenes/queues` behind the admin key.
 - A real end-to-end demo and a restore drill from live 4-database dumps were executed and recorded
   (18/18 E2E tests, four dumps restored with matching row counts).
 
 **Security**
 
-- `npm audit --omit=dev` reports zero vulnerabilities. The full tree (including dev dependencies)
-  has no high or critical findings; seven moderate findings remain in Testcontainers' archiver/glob
-  chain.
+- `npm audit --omit=dev` reports no high or critical findings; five moderate findings remain in the
+  OpenTelemetry GCP detector and Bull Board's static-file plugin. The full tree (including dev
+  dependencies) also has no high or critical findings; ten moderate findings remain, mostly in
+  Testcontainers' archiver chain and the same glob/minimatch pair.
 
 **Documented gaps after this iteration**
 

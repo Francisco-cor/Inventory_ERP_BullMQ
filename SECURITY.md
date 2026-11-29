@@ -77,10 +77,11 @@ Out of scope:
 
 ## Dependency posture (2026-11-29)
 
-- `npm audit --omit=dev` reports **zero** known vulnerabilities.
-- The full tree, including dev dependencies, has **no high or critical** findings. Seven moderate
-  findings remain in Testcontainers' `archiver`/`glob` chain, which is used only by integration
-  tests and is not part of any image.
+- `npm audit --omit=dev` reports **no high or critical** findings. Five moderate findings remain:
+  `gaxios`/`gcp-metadata`/`rimraf` in the OpenTelemetry GCP resource detector, and
+  `glob`/`minimatch` under the Bull Board static-file plugin.
+- The full tree, including dev dependencies, also has **no high or critical** findings. Ten moderate
+  findings remain, mostly in Testcontainers' archiver chain and the same glob/minimatch pair.
 - Dependabot covers the root npm workspace, the dashboard, GitHub Actions, and Docker base images.
   CI installs from `package-lock.json`; the release workflow emits BuildKit provenance and SBOM
   attestations; CodeQL runs on push, pull request, and a weekly schedule.
