@@ -23,7 +23,7 @@ services:
       - ./packages/metrics:/app/packages/metrics
       - ./packages/tracing:/app/packages/tracing
       - ./services/svc-productos:/app/services/svc-productos
-      - erp-node-modules:/app/node_modules
+      - erp-node-modules-productos:/app/node_modules
     command: >
       sh -c "npm run build --workspace=@erp/shared-types
       && npm run build --workspace=@erp/event-bus
@@ -101,7 +101,7 @@ services:
       - ./packages/metrics:/app/packages/metrics
       - ./packages/tracing:/app/packages/tracing
       - ./services/svc-ordenes:/app/services/svc-ordenes
-      - erp-node-modules:/app/node_modules
+      - erp-node-modules-ordenes:/app/node_modules
     command: >
       sh -c "npm run build --workspace=@erp/shared-types
       && npm run build --workspace=@erp/event-bus
@@ -178,7 +178,7 @@ services:
       - ./packages/metrics:/app/packages/metrics
       - ./packages/tracing:/app/packages/tracing
       - ./services/svc-stock:/app/services/svc-stock
-      - erp-node-modules:/app/node_modules
+      - erp-node-modules-stock:/app/node_modules
     command: >
       sh -c "npm run build --workspace=@erp/shared-types
       && npm run build --workspace=@erp/event-bus
@@ -254,7 +254,7 @@ services:
       - ./packages/metrics:/app/packages/metrics
       - ./packages/tracing:/app/packages/tracing
       - ./services/svc-obs:/app/services/svc-obs
-      - erp-node-modules:/app/node_modules
+      - erp-node-modules-obs:/app/node_modules
     command: >
       sh -c "npm run build --workspace=@erp/shared-types
       && npm run build --workspace=@erp/event-bus
@@ -327,7 +327,7 @@ services:
       - ./packages/auth:/app/packages/auth
       - ./packages/logger:/app/packages/logger
       - ./services/svc-auth:/app/services/svc-auth
-      - erp-node-modules:/app/node_modules
+      - erp-node-modules-auth:/app/node_modules
     command: >
       sh -c "npm run build --workspace=@erp/logger
       && npm run build --workspace=@erp/env
@@ -382,4 +382,8 @@ services:
       - "443:443"
 
 volumes:
-  erp-node-modules:
+  erp-node-modules-productos:
+  erp-node-modules-ordenes:
+  erp-node-modules-stock:
+  erp-node-modules-obs:
+  erp-node-modules-auth:
