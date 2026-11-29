@@ -86,6 +86,19 @@ Builds and starts the base stack, seeds data, creates one order, and prints the 
 this when you want to see the system work without configuring a user first. The demo defaults are
 local only.
 
+nginx publishes host ports 80 and 443 by default. If either is already in use, remap them through
+`ERP_HTTP_PORT` and `ERP_HTTPS_PORT` (values 1-65535) and set the same variables for every later
+command:
+
+```bash
+ERP_HTTP_PORT=8880 ERP_HTTPS_PORT=8443 make demo
+# Dashboard: https://localhost:8443, API: https://localhost:8443/api/v1
+ERP_HTTP_PORT=8880 ERP_HTTPS_PORT=8443 make doctor
+```
+
+`scripts/demo.sh` derives all of its URLs from these variables, and `make doctor` reports the
+effective ports. The variable can also live in `.env`, which Compose and the scripts read.
+
 ### Development with hot reload
 
 ```bash

@@ -36,7 +36,7 @@ Host port map:
 
 | Host port              | Service       | Notes                                                                                                                          |
 | ---------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| 80, 443                | nginx         | The public entry point in the base and dev stacks.                                                                             |
+| 80, 443                | nginx         | Public entry point in the base and dev stacks. Configurable with `ERP_HTTP_PORT`/`ERP_HTTPS_PORT`.                             |
 | 3000                   | dashboard     | Dev stack only. The base stack reaches it through nginx.                                                                       |
 | 3001 to 3005           | services      | Dev stack only. The base stack keeps them internal.                                                                            |
 | 5173                   | Vite          | Dev stack only.                                                                                                                |
@@ -76,6 +76,18 @@ does not modify `.env`.
 Open <https://localhost>. The certificate is self-signed, so the browser warns until you trust the
 local CA. The API is at <https://localhost/api/v1>. Stop the stack with `make down`, or destroy the
 volumes with `make down-v`.
+
+If host ports 80/443 are already taken, remap them. The script builds every URL from these values:
+
+```bash
+ERP_HTTP_PORT=8880 ERP_HTTPS_PORT=8443 make demo
+# Dashboard: https://localhost:8443
+# API: https://localhost:8443/api/v1
+# HTTP health: http://localhost:8880/health
+```
+
+`make doctor` and the curl examples below honor the same variables (set them in the environment or
+in `.env`). Only the host side changes: nginx keeps listening on 80/443 inside the container.
 
 The demo is safe to rerun. The seed uses fixed primary keys and upserts, and the demo order reuses
 the same idempotency key. A rerun does not create a second order. It does reset the seeded stock
@@ -143,7 +155,8 @@ What the overlay changes:
 - It moves `certgen` to the `dev` profile, so a normal production start does not overwrite the
   certificate volume with a development CA.
 - nginx mounts `${ERP_TLS_CERTS_DIR:-./certs}` instead of the `nginx-certs` volume.
-- PostgreSQL and Redis no longer publish ports on the host. Only nginx keeps 80 and 443.
+- PostgreSQL and Redis no longer publish ports on the host. Only nginx keeps the public HTTP/HTTPS
+  ports (80/443 by default, configurable with `ERP_HTTP_PORT`/`ERP_HTTPS_PORT`).
 - The literal database passwords and `DATABASE_URL` values are unset. The external-secrets overlay
   supplies `POSTGRES_PASSWORD_FILE` and `DATABASE_URL_FILE`; without it the services fail at
   startup instead of silently using the demo passwords.
@@ -181,7 +194,8 @@ unset. The observability ports are bound to loopback. For the queries and alert 
 `certgen` creates a CA and a server certificate for `localhost`, `nginx`, `127.0.0.1`, and `::1`.
 The certificate is stored in the `nginx-certs` volume and mounted read-only into nginx at
 `/etc/nginx/certs`. nginx serves HTTPS on 443 and redirects HTTP to HTTPS, except for `/health*`,
-which stays available on port 80 for probes.
+which stays available on port 80 for probes. These are the container ports; on the host, publish
+them elsewhere with `ERP_HTTP_PORT`/`ERP_HTTPS_PORT` when 80/443 are taken.
 
 To make local Node clients trust the CA:
 
@@ -369,14 +383,14 @@ ephemeral PostgreSQL containers without touching the running stack; run it with
 
 ## Troubleshooting
 
-| Symptom                                                  | Likely cause                                                        | Check                                                                                     |
-| -------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `make demo` stops at startup                             | Port 80, 443, 5433 to 5436, or 6379 is taken                        | `make doctor`, then `ss -ltnp`                                                            |
-| Services exit with `[env] Invalid environment variables` | Missing `ADMIN_API_KEY`/`API_KEYS`, `JWT_SECRET`, or `DATABASE_URL` | `docker compose logs svc-ordenes`, [configuration](configuration.md)                      |
-| Dashboard login says disabled                            | `AUTH_USERS` is empty or `JWT_SECRET` is unset                      | `docker compose logs svc-auth`, `docker compose exec svc-auth printenv AUTH_USERS`        |
-| Browser certificate warning                              | The local CA is not trusted                                         | `bash scripts/export-dev-ca.sh`, then trust `nginx/certs/ca.crt`                          |
-| `401` or `403` from curl                                 | Missing or wrong `X-Api-Key`, or a read-only key used for a write   | Use the admin key for `/admin/*` and writes                                               |
-| `503 CatalogProjectionNotReady`                          | The product event has not reached `svc-ordenes`                     | Retry after a second; check `svc-ordenes` logs and the product outbox                     |
-| Outbox rows stay pending                                 | Redis unavailable or relay stopped                                  | `/health`; `docker compose logs svc-productos svc-ordenes svc-stock svc-obs`; check Redis |
-| `make dev` and `make obs-up` cannot run together         | Port 3005 is used by both `svc-auth` and Grafana                    | Stop one stack or change the port mapping                                                 |
-| Migration checksum error                                 | An applied SQL file was edited                                      | Restore the file from git; write a new migration instead                                  |
+| Symptom                                                  | Likely cause                                                                   | Check                                                                                     |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `make demo` stops at startup                             | Port 80/443 (`ERP_HTTP_PORT`/`ERP_HTTPS_PORT`), 5433 to 5436, or 6379 is taken | `make doctor`, then `ss -ltnp`                                                            |
+| Services exit with `[env] Invalid environment variables` | Missing `ADMIN_API_KEY`/`API_KEYS`, `JWT_SECRET`, or `DATABASE_URL`            | `docker compose logs svc-ordenes`, [configuration](configuration.md)                      |
+| Dashboard login says disabled                            | `AUTH_USERS` is empty or `JWT_SECRET` is unset                                 | `docker compose logs svc-auth`, `docker compose exec svc-auth printenv AUTH_USERS`        |
+| Browser certificate warning                              | The local CA is not trusted                                                    | `bash scripts/export-dev-ca.sh`, then trust `nginx/certs/ca.crt`                          |
+| `401` or `403` from curl                                 | Missing or wrong `X-Api-Key`, or a read-only key used for a write              | Use the admin key for `/admin/*` and writes                                               |
+| `503 CatalogProjectionNotReady`                          | The product event has not reached `svc-ordenes`                                | Retry after a second; check `svc-ordenes` logs and the product outbox                     |
+| Outbox rows stay pending                                 | Redis unavailable or relay stopped                                             | `/health`; `docker compose logs svc-productos svc-ordenes svc-stock svc-obs`; check Redis |
+| `make dev` and `make obs-up` cannot run together         | Port 3005 is used by both `svc-auth` and Grafana                               | Stop one stack or change the port mapping                                                 |
+| Migration checksum error                                 | An applied SQL file was edited                                                 | Restore the file from git; write a new migration instead                                  |
