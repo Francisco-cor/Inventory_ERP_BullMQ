@@ -2,19 +2,31 @@
  * Máquina de estados para órdenes.
  * Define las transiciones válidas de forma explícita en código.
  *
- * Estados:
- *   pendiente → confirmada  (cuando svc-stock emite stock.reservado)
- *   pendiente → cancelada   (cancelación manual o stock insuficiente)
- *   confirmada → (sin transiciones)
- *   cancelada  → (sin transiciones)
+ *   pendiente  → confirmada | cancelada
+ *   confirmada → enviada | cancelada
+ *   enviada    → entregada
+ *   entregada  → (terminal)
+ *   cancelada  → (terminal)
+ *
+ * `confirmada → cancelada` se permite solo antes del envío: al cancelar, stock
+ * libera las reservas activas. Una vez enviada, el stock ya se consumió y no se
+ * puede compensar con una simple liberación.
  */
 
-export const ESTADOS_ORDEN = ["pendiente", "confirmada", "cancelada"] as const;
+export const ESTADOS_ORDEN = [
+  "pendiente",
+  "confirmada",
+  "enviada",
+  "entregada",
+  "cancelada",
+] as const;
 export type EstadoOrden = (typeof ESTADOS_ORDEN)[number];
 
 const TRANSICIONES_VALIDAS: Record<EstadoOrden, readonly EstadoOrden[]> = {
   pendiente: ["confirmada", "cancelada"],
-  confirmada: [],
+  confirmada: ["enviada", "cancelada"],
+  enviada: ["entregada"],
+  entregada: [],
   cancelada: [],
 } as const;
 

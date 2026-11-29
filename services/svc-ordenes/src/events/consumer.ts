@@ -42,6 +42,8 @@ const ProductoCreadoSchema = z.object({
       id: z.string().uuid(),
       sku: z.string().min(1),
       precio: z.coerce.number().nonnegative(),
+      moneda: z.string().length(3).optional(),
+      unidad: z.string().optional(),
       activo: z.boolean().default(true),
       actualizado_en: z.string().optional(),
       actualizadoEn: z.string().optional(),
@@ -120,11 +122,13 @@ async function onProductoCreado(event: DomainEvent): Promise<void> {
   await storeCatalogEvent(event, async (client) => {
     await client.query(
       `INSERT INTO catalogo_productos
-         (producto_id, sku, precio, activo, version_precio, source_event_id, source_updated_at)
-       VALUES ($1, $2, $3, $4, 1, $5, $6)
+         (producto_id, sku, precio, moneda, unidad, activo, version_precio, source_event_id, source_updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8)
        ON CONFLICT (producto_id) DO UPDATE SET
          sku = EXCLUDED.sku,
          precio = EXCLUDED.precio,
+         moneda = EXCLUDED.moneda,
+         unidad = EXCLUDED.unidad,
          activo = EXCLUDED.activo,
          version_precio = catalogo_productos.version_precio
            + CASE WHEN catalogo_productos.precio IS DISTINCT FROM EXCLUDED.precio THEN 1 ELSE 0 END,
@@ -136,6 +140,8 @@ async function onProductoCreado(event: DomainEvent): Promise<void> {
         producto.id,
         producto.sku,
         producto.precio,
+        producto.moneda ?? "USD",
+        producto.unidad ?? "unidad",
         producto.activo,
         event.id,
         productSourceTimestamp(producto, event),
@@ -155,6 +161,7 @@ async function onProductoActualizado(event: DomainEvent): Promise<void> {
   const precio =
     cambios.precio === undefined || cambios.precio === null ? null : Number(cambios.precio);
   const activo = typeof cambios.activo === "boolean" ? cambios.activo : null;
+  const unidad = typeof cambios.unidad === "string" ? cambios.unidad : null;
   if (precio !== null && (!Number.isFinite(precio) || precio < 0)) {
     throw new Error(`Precio inválido en ${event.name}`);
   }
@@ -172,11 +179,12 @@ async function onProductoActualizado(event: DomainEvent): Promise<void> {
        SET sku = COALESCE($2, sku),
            precio = COALESCE($3, precio),
            activo = COALESCE($4, activo),
+           unidad = COALESCE($5, unidad),
            version_precio = version_precio +
              CASE WHEN $3 IS NOT NULL AND precio IS DISTINCT FROM $3 THEN 1 ELSE 0 END,
-           source_event_id = $5, source_updated_at = $6, synced_at = NOW()
+           source_event_id = $6, source_updated_at = $7, synced_at = NOW()
        WHERE producto_id = $1`,
-      [productoId, sku, precio, activo, event.id, event.timestamp]
+      [productoId, sku, precio, activo, unidad, event.id, event.timestamp]
     );
   });
 }

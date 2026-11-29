@@ -1,23 +1,241 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { randomUUID } from "node:crypto";
+import type { PoolClient } from "pg";
 import { pool } from "../db/pool.js";
 import { publishEvent, EVENTS } from "../events/publisher.js";
-import { CrearOrdenSchema } from "../domain/orden.schema.js";
+import { CrearOrdenSchema, MAX_CANTIDAD_LINEA } from "../domain/orden.schema.js";
 import { type EstadoOrden, puedeTransicionar, describir } from "../domain/orden.statemachine.js";
 import { requireAuth, requireRole } from "../plugins/auth.js";
 import { canonicalizarLineasDesdeCatalogoLocal } from "../catalog/catalog-read-model.js";
-import { toEventTimestamp } from "../domain/orden-event.js";
 import {
   CatalogProjectionMismatchError,
   CatalogProjectionNotReadyError,
+  CatalogUnknownProductError,
 } from "../catalog/catalog-policy.js";
+import { toEventTimestamp } from "../domain/orden-event.js";
+import {
+  mapOrden,
+  ORDEN_SELECT_COLUMNS,
+  LINEA_JSON_AGG,
+  type OrdenDbRow,
+} from "../domain/orden.mapper.js";
+import {
+  assertWithinMoneyBounds,
+  formatCents,
+  lineSubtotalCents,
+  MoneyOverflowError,
+  toCents,
+  totalCents,
+} from "../domain/money.js";
 import {
   getIdempotent,
   hashBody,
   lockIdempotencyKey,
   removeExpiredIdempotencyKey,
   saveIdempotent,
+  type IdempotencyContext,
 } from "../plugins/idempotency.js";
+
+interface CanonicalLine {
+  productoId: string;
+  sku: string;
+  cantidad: number;
+  precioUnitario: number;
+  unidad?: string;
+  moneda?: string;
+  versionPrecio: number;
+}
+
+interface Queryable {
+  query: PoolClient["query"];
+}
+
+function authActor(req: FastifyRequest): string {
+  return req.auth?.kid ?? req.auth?.user?.id ?? req.auth?.role ?? "anonymous";
+}
+
+function idempotencyContext(req: FastifyRequest, scope: string, key: string): IdempotencyContext {
+  return { scope, actor: authActor(req), key };
+}
+
+function readIdempotencyKey(req: FastifyRequest): { key?: string; error?: string } {
+  const raw = req.headers["idempotency-key"];
+  if (typeof raw !== "string" || raw.trim().length === 0) return {};
+  const key = raw.trim();
+  if (key.length < 8 || key.length > 64) {
+    return { error: "Idempotency-Key debe tener entre 8 y 64 caracteres" };
+  }
+  return { key };
+}
+
+function errorBody(error: string, message: string, statusCode: number) {
+  return { error, message, statusCode, timestamp: new Date().toISOString() };
+}
+
+function sendValidationError(reply: FastifyReply, message: string) {
+  return reply.status(400).send(errorBody("ValidationError", message, 400));
+}
+
+async function getFullOrden(db: Queryable, id: string) {
+  const { rows } = await db.query(
+    `SELECT ${ORDEN_SELECT_COLUMNS}, ${LINEA_JSON_AGG}
+     FROM ordenes o
+     LEFT JOIN lineas_orden l ON l.orden_id = o.id
+     WHERE o.id = $1
+     GROUP BY o.id`,
+    [id]
+  );
+  return rows.length > 0 ? mapOrden(rows[0] as OrdenDbRow) : null;
+}
+
+function mergeDuplicateLines(lineas: CanonicalLine[]): CanonicalLine[] {
+  const byProduct = new Map<string, CanonicalLine>();
+  for (const linea of lineas) {
+    const previous = byProduct.get(linea.productoId);
+    if (!previous) {
+      byProduct.set(linea.productoId, { ...linea });
+      continue;
+    }
+    const cantidad = previous.cantidad + linea.cantidad;
+    if (cantidad > MAX_CANTIDAD_LINEA) {
+      throw new MoneyOverflowError(
+        `La cantidad acumulada para ${linea.sku} excede el máximo por línea`
+      );
+    }
+    byProduct.set(linea.productoId, { ...previous, cantidad });
+  }
+  return [...byProduct.values()];
+}
+
+function resolveCurrency(lineas: CanonicalLine[]): string {
+  const currencies = new Set(
+    lineas.map((linea) => linea.moneda).filter((value): value is string => Boolean(value))
+  );
+  if (currencies.size > 1) {
+    throw new CatalogProjectionMismatchError(
+      "Las líneas usan monedas distintas; una orden debe tener una sola moneda"
+    );
+  }
+  return [...currencies][0] ?? "USD";
+}
+
+interface TransitionOptions {
+  req: FastifyRequest;
+  reply: FastifyReply;
+  id: string;
+  scope: string;
+  siguiente: EstadoOrden;
+  eventName: (typeof EVENTS)[keyof typeof EVENTS];
+  idempotencyPayload: unknown;
+  extraSet?: string;
+  extraParams?: unknown[];
+  buildPayload: (ordenId: string, nowIso: string) => Record<string, unknown>;
+}
+
+/**
+ * Shared transactional lifecycle transition: scoped idempotency cache, row
+ * lock, state-machine guard, event in the outbox and canonical response.
+ */
+async function runTransition(options: TransitionOptions) {
+  const {
+    req,
+    reply,
+    id,
+    scope,
+    siguiente,
+    eventName,
+    idempotencyPayload,
+    extraSet = "",
+    extraParams = [],
+  } = options;
+
+  const idem = readIdempotencyKey(req);
+  if (idem.error) return sendValidationError(reply, idem.error);
+  const ctx = idem.key ? idempotencyContext(req, scope, idem.key) : undefined;
+  const requestHash = idem.key ? hashBody(idempotencyPayload) : "";
+  const correlationId = (req.headers["x-correlation-id"] as string | undefined) ?? randomUUID();
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    if (ctx) {
+      await lockIdempotencyKey(client, ctx);
+      await removeExpiredIdempotencyKey(ctx, client);
+      const cached = await getIdempotent(ctx, requestHash, client);
+      if (cached) {
+        await client.query("COMMIT");
+        if ("conflict" in cached) {
+          return reply
+            .status(422)
+            .send(
+              errorBody(
+                "IdempotencyConflict",
+                "Idempotency-Key ya usada con diferente payload",
+                422
+              )
+            );
+        }
+        return reply.status(cached.status).send(cached.body);
+      }
+    }
+
+    const { rows: current } = await client.query<{ estado: EstadoOrden }>(
+      "SELECT estado FROM ordenes WHERE id = $1 FOR UPDATE",
+      [id]
+    );
+    if (current.length === 0) {
+      await client.query("ROLLBACK");
+      return reply.status(404).send(errorBody("NotFound", `Orden ${id} no encontrada`, 404));
+    }
+
+    const estadoActual = current[0].estado;
+    if (!puedeTransicionar(estadoActual, siguiente)) {
+      await client.query("ROLLBACK");
+      return reply
+        .status(409)
+        .send(
+          errorBody(
+            "Conflict",
+            `No se puede transicionar la orden. ${describir(estadoActual)}`,
+            409
+          )
+        );
+    }
+
+    const { rows: updated } = await client.query(
+      `UPDATE ordenes
+       SET estado = $2, actualizada_en = NOW() ${extraSet}
+       WHERE id = $1 AND estado = $3
+       RETURNING id`,
+      [id, siguiente, estadoActual, ...extraParams]
+    );
+    if (updated.length === 0) {
+      await client.query("ROLLBACK");
+      return reply
+        .status(409)
+        .send(errorBody("Conflict", "El estado de la orden cambió durante el procesamiento", 409));
+    }
+
+    const nowIso = new Date().toISOString();
+    await publishEvent(eventName, options.buildPayload(id, nowIso), correlationId, client);
+
+    const orden = await getFullOrden(client, id);
+    if (!orden) throw new Error(`La orden ${id} desapareció dentro de la transacción`);
+    const responseBody = { data: orden };
+
+    if (ctx) {
+      await saveIdempotent(ctx, requestHash, 200, responseBody, client);
+    }
+    await client.query("COMMIT");
+    return reply.status(200).send(responseBody);
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
 
 export async function ordenesRoutes(app: FastifyInstance) {
   // GET /api/v1/ordenes
@@ -31,7 +249,10 @@ export async function ordenesRoutes(app: FastifyInstance) {
         querystring: {
           type: "object",
           properties: {
-            estado: { type: "string", enum: ["pendiente", "confirmada", "cancelada"] },
+            estado: {
+              type: "string",
+              enum: ["pendiente", "confirmada", "enviada", "entregada", "cancelada"],
+            },
             page: { type: "integer", minimum: 1, default: 1 },
             pageSize: { type: "integer", minimum: 1, maximum: 100, default: 20 },
           },
@@ -54,14 +275,7 @@ export async function ordenesRoutes(app: FastifyInstance) {
       const params = estado ? [pageSize, offset, estado] : [pageSize, offset];
 
       const { rows: ordenes } = await pool.query(
-        `SELECT o.id, o.estado, o.total, o.creada_en, o.actualizada_en,
-                json_agg(json_build_object(
-                  'productoId', l.producto_id,
-                  'sku', l.sku,
-                  'cantidad', l.cantidad,
-                  'precioUnitario', l.precio_unitario,
-                  'subtotal', l.subtotal
-                )) FILTER (WHERE l.orden_id IS NOT NULL) AS lineas
+        `SELECT ${ORDEN_SELECT_COLUMNS}, ${LINEA_JSON_AGG}
          FROM ordenes o
          LEFT JOIN lineas_orden l ON l.orden_id = o.id
          ${whereClause}
@@ -79,7 +293,7 @@ export async function ordenesRoutes(app: FastifyInstance) {
       );
 
       return {
-        data: ordenes,
+        data: ordenes.map((row) => mapOrden(row as OrdenDbRow)),
         meta: {
           total: Number(count[0].total),
           page,
@@ -107,33 +321,11 @@ export async function ordenesRoutes(app: FastifyInstance) {
     },
     async (req, reply) => {
       const { id } = req.params as { id: string };
-
-      const { rows } = await pool.query(
-        `SELECT o.id, o.estado, o.total, o.creada_en, o.actualizada_en,
-                json_agg(json_build_object(
-                  'productoId', l.producto_id,
-                  'sku', l.sku,
-                  'cantidad', l.cantidad,
-                  'precioUnitario', l.precio_unitario,
-                  'subtotal', l.subtotal
-                )) FILTER (WHERE l.orden_id IS NOT NULL) AS lineas
-         FROM ordenes o
-         LEFT JOIN lineas_orden l ON l.orden_id = o.id
-         WHERE o.id = $1
-         GROUP BY o.id`,
-        [id]
-      );
-
-      if (rows.length === 0) {
-        return reply.status(404).send({
-          error: "NotFound",
-          message: `Orden ${id} no encontrada`,
-          statusCode: 404,
-          timestamp: new Date().toISOString(),
-        });
+      const orden = await getFullOrden(pool, id);
+      if (!orden) {
+        return reply.status(404).send(errorBody("NotFound", `Orden ${id} no encontrada`, 404));
       }
-
-      return { data: rows[0] };
+      return { data: orden };
     }
   );
 
@@ -177,114 +369,136 @@ export async function ordenesRoutes(app: FastifyInstance) {
       },
     },
     async (req, reply) => {
-      // Idempotency-Key handling
-      const idemKey = (req.headers["idempotency-key"] as string | undefined)?.trim();
-      let requestHash = "";
-      if (idemKey) {
-        if (idemKey.length < 8 || idemKey.length > 64) {
-          return reply.status(400).send({
-            error: "ValidationError",
-            message: "Idempotency-Key debe tener entre 8 y 64 caracteres",
-            statusCode: 400,
-            timestamp: new Date().toISOString(),
-          });
-        }
-        requestHash = hashBody(req.body);
-      }
+      const idem = readIdempotencyKey(req);
+      if (idem.error) return sendValidationError(reply, idem.error);
+      const ctx = idem.key ? idempotencyContext(req, "orden:crear", idem.key) : undefined;
+      const requestHash = idem.key ? hashBody(req.body) : "";
 
       const parsed = CrearOrdenSchema.safeParse(req.body);
       if (!parsed.success) {
-        const message = parsed.error.issues
-          .map((i) => `${i.path.join(".") || "body"}: ${i.message}`)
-          .join("; ");
-        return reply.status(400).send({
-          error: "ValidationError",
-          message,
-          statusCode: 400,
-          timestamp: new Date().toISOString(),
-        });
+        return sendValidationError(
+          reply,
+          parsed.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; ")
+        );
       }
 
-      let lineas: Array<(typeof parsed.data.lineas)[number] & { versionPrecio: number }>;
+      let lineas: CanonicalLine[];
       try {
-        lineas = await canonicalizarLineasDesdeCatalogoLocal(parsed.data.lineas);
+        lineas = mergeDuplicateLines(
+          (await canonicalizarLineasDesdeCatalogoLocal(parsed.data.lineas)) as CanonicalLine[]
+        );
       } catch (err) {
         if (err instanceof CatalogProjectionMismatchError) {
-          return reply.status(409).send({
-            error: "CatalogConflict",
-            message: err.message,
-            statusCode: 409,
-            timestamp: new Date().toISOString(),
-          });
+          return reply.status(409).send(errorBody("CatalogConflict", err.message, 409));
+        }
+        if (err instanceof CatalogUnknownProductError) {
+          return reply.status(409).send(errorBody("CatalogUnknownProduct", err.message, 409));
         }
         if (err instanceof CatalogProjectionNotReadyError) {
-          return reply.status(503).send({
-            error: "CatalogProjectionNotReady",
-            message: "La proyección local de catálogo aún no está disponible. Intente de nuevo.",
-            statusCode: 503,
-            timestamp: new Date().toISOString(),
-          });
+          return reply
+            .header("Retry-After", "1")
+            .status(503)
+            .send(
+              errorBody(
+                "CatalogProjectionNotReady",
+                "La proyección local de catálogo aún no está disponible. Intente de nuevo.",
+                503
+              )
+            );
+        }
+        if (err instanceof MoneyOverflowError) return sendValidationError(reply, err.message);
+        throw err;
+      }
+
+      let moneda: string;
+      let totalDecimal: string;
+      try {
+        moneda = resolveCurrency(lineas);
+        for (const linea of lineas) {
+          assertWithinMoneyBounds(
+            lineSubtotalCents(linea.precioUnitario, linea.cantidad),
+            `subtotal de ${linea.sku}`
+          );
+        }
+        const total = totalCents(lineas);
+        assertWithinMoneyBounds(total, "total");
+        totalDecimal = formatCents(total);
+      } catch (err) {
+        if (err instanceof MoneyOverflowError) return sendValidationError(reply, err.message);
+        if (err instanceof CatalogProjectionMismatchError) {
+          return reply.status(409).send(errorBody("CatalogConflict", err.message, 409));
         }
         throw err;
       }
-      const total =
-        Math.round(lineas.reduce((sum, l) => sum + l.cantidad * l.precioUnitario, 0) * 100) / 100;
+
       const ordenId = randomUUID();
       const correlationId = (req.headers["x-correlation-id"] as string | undefined) ?? randomUUID();
-
       const client = await pool.connect();
+
       try {
         await client.query("BEGIN");
 
-        if (idemKey) {
-          await lockIdempotencyKey(client, idemKey);
-          await removeExpiredIdempotencyKey(idemKey, client);
-          const cached = await getIdempotent(idemKey, requestHash, client);
+        if (ctx) {
+          await lockIdempotencyKey(client, ctx);
+          await removeExpiredIdempotencyKey(ctx, client);
+          const cached = await getIdempotent(ctx, requestHash, client);
           if (cached) {
             await client.query("COMMIT");
             if ("conflict" in cached) {
-              return reply.status(422).send({
-                error: "IdempotencyConflict",
-                message: "Idempotency-Key ya usada con diferente payload",
-                statusCode: 422,
-                timestamp: new Date().toISOString(),
-              });
+              return reply
+                .status(422)
+                .send(
+                  errorBody(
+                    "IdempotencyConflict",
+                    "Idempotency-Key ya usada con diferente payload",
+                    422
+                  )
+                );
             }
             return reply.status(cached.status === 201 ? 200 : cached.status).send(cached.body);
           }
         }
 
         const { rows } = await client.query(
-          `INSERT INTO ordenes (id, estado, total) VALUES ($1, 'pendiente', $2) RETURNING *`,
-          [ordenId, total]
+          `INSERT INTO ordenes (id, estado, total, moneda)
+           VALUES ($1, 'pendiente', $2, $3)
+           RETURNING *`,
+          [ordenId, totalDecimal, moneda]
         );
         const orden = rows[0];
 
         for (const linea of lineas) {
           await client.query(
             `INSERT INTO lineas_orden
-               (orden_id, producto_id, sku, cantidad, precio_unitario, version_precio)
-             VALUES ($1, $2, $3, $4, $5, $6)`,
+               (orden_id, producto_id, sku, cantidad, precio_unitario, unidad, version_precio)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
             [
               ordenId,
               linea.productoId,
               linea.sku,
               linea.cantidad,
-              linea.precioUnitario,
+              formatCents(toCents(linea.precioUnitario)),
+              linea.unidad ?? "unidad",
               linea.versionPrecio,
             ]
           );
         }
 
-        // Outbox: publish dentro de la misma tx (fail-safe)
         await publishEvent(
           EVENTS.ORDEN_CREADA,
           {
             orden: {
               id: ordenId,
               estado: "pendiente",
-              lineas,
-              total,
+              lineas: lineas.map((linea) => ({
+                productoId: linea.productoId,
+                sku: linea.sku,
+                cantidad: linea.cantidad,
+                precioUnitario: linea.precioUnitario,
+                unidad: linea.unidad ?? "unidad",
+              })),
+              total: Number(totalDecimal),
+              moneda,
               creadaEn: toEventTimestamp(orden.creada_en),
               actualizadaEn: toEventTimestamp(orden.actualizada_en),
             },
@@ -293,18 +507,97 @@ export async function ordenesRoutes(app: FastifyInstance) {
           client
         );
 
-        const responseBody = { data: orden };
-        if (idemKey) {
-          await saveIdempotent(idemKey, requestHash, 201, responseBody, client);
-        }
+        const full = await getFullOrden(client, ordenId);
+        if (!full) throw new Error(`No se pudo releer la orden ${ordenId}`);
+        const responseBody = { data: full };
+        if (ctx) await saveIdempotent(ctx, requestHash, 201, responseBody, client);
         await client.query("COMMIT");
-        return reply.status(201).send(responseBody);
+        return reply
+          .header("Location", `/api/v1/ordenes/${ordenId}`)
+          .status(201)
+          .send(responseBody);
       } catch (err) {
         await client.query("ROLLBACK");
         throw err;
       } finally {
         client.release();
       }
+    }
+  );
+
+  // POST /api/v1/ordenes/:id/enviar
+  app.post(
+    "/:id/enviar",
+    {
+      preHandler: [requireAuth, requireRole("admin", "operador")],
+      schema: {
+        tags: ["ordenes"],
+        summary: "Marcar una orden confirmada como enviada (consume la reserva)",
+        params: {
+          type: "object",
+          properties: { id: { type: "string", format: "uuid" } },
+          required: ["id"],
+        },
+        headers: {
+          type: "object",
+          properties: {
+            "idempotency-key": { type: "string", minLength: 8, maxLength: 64 },
+            "x-api-key": { type: "string" },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const { id } = req.params as { id: string };
+      return runTransition({
+        req,
+        reply,
+        id,
+        scope: "orden:enviar",
+        siguiente: "enviada",
+        eventName: EVENTS.ORDEN_ENVIADA,
+        idempotencyPayload: { ordenId: id, accion: "enviar" },
+        extraSet: ", enviada_en = NOW()",
+        buildPayload: (ordenId, enviadaEn) => ({ ordenId, enviadaEn }),
+      });
+    }
+  );
+
+  // POST /api/v1/ordenes/:id/entregar
+  app.post(
+    "/:id/entregar",
+    {
+      preHandler: [requireAuth, requireRole("admin", "operador")],
+      schema: {
+        tags: ["ordenes"],
+        summary: "Marcar una orden enviada como entregada",
+        params: {
+          type: "object",
+          properties: { id: { type: "string", format: "uuid" } },
+          required: ["id"],
+        },
+        headers: {
+          type: "object",
+          properties: {
+            "idempotency-key": { type: "string", minLength: 8, maxLength: 64 },
+            "x-api-key": { type: "string" },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const { id } = req.params as { id: string };
+      return runTransition({
+        req,
+        reply,
+        id,
+        scope: "orden:entregar",
+        siguiente: "entregada",
+        eventName: EVENTS.ORDEN_ENTREGADA,
+        idempotencyPayload: { ordenId: id, accion: "entregar" },
+        extraSet: ", entregada_en = NOW()",
+        buildPayload: (ordenId, entregadaEn) => ({ ordenId, entregadaEn }),
+      });
     }
   );
 
@@ -315,7 +608,7 @@ export async function ordenesRoutes(app: FastifyInstance) {
       preHandler: [requireAuth, requireRole("admin", "operador")],
       schema: {
         tags: ["ordenes"],
-        summary: "Cancelar una orden pendiente",
+        summary: "Cancelar una orden pendiente o confirmada (antes del envío)",
         params: {
           type: "object",
           properties: { id: { type: "string", format: "uuid" } },
@@ -338,101 +631,24 @@ export async function ordenesRoutes(app: FastifyInstance) {
     async (req, reply) => {
       const { id } = req.params as { id: string };
       const { motivo } = (req.body as { motivo?: string }) ?? {};
-      const correlationId = (req.headers["x-correlation-id"] as string | undefined) ?? randomUUID();
-
-      const idemKey = (req.headers["idempotency-key"] as string | undefined)?.trim();
-      let requestHash = "";
-      if (idemKey) {
-        if (idemKey.length < 8 || idemKey.length > 64) {
-          return reply.status(400).send({
-            error: "ValidationError",
-            message: "Idempotency-Key debe tener entre 8 y 64 caracteres",
-            statusCode: 400,
-            timestamp: new Date().toISOString(),
-          });
-        }
-        requestHash = hashBody({ ordenId: id, motivo: motivo ?? null });
-      }
-
-      const client = await pool.connect();
-      try {
-        await client.query("BEGIN");
-
-        if (idemKey) {
-          await lockIdempotencyKey(client, idemKey);
-          await removeExpiredIdempotencyKey(idemKey, client);
-          const cached = await getIdempotent(idemKey, requestHash, client);
-          if (cached) {
-            await client.query("COMMIT");
-            if ("conflict" in cached) {
-              return reply.status(422).send({
-                error: "IdempotencyConflict",
-                message: "Idempotency-Key ya usada con diferente payload",
-                statusCode: 422,
-                timestamp: new Date().toISOString(),
-              });
-            }
-            return reply.status(cached.status).send(cached.body);
-          }
-        }
-
-        const { rows: current } = await client.query(
-          "SELECT estado FROM ordenes WHERE id = $1 FOR UPDATE",
-          [id]
-        );
-
-        if (current.length === 0) {
-          await client.query("ROLLBACK");
-          return reply.status(404).send({
-            error: "NotFound",
-            message: `Orden ${id} no encontrada`,
-            statusCode: 404,
-            timestamp: new Date().toISOString(),
-          });
-        }
-
-        const estadoActual = current[0].estado as EstadoOrden;
-        if (!puedeTransicionar(estadoActual, "cancelada")) {
-          await client.query("ROLLBACK");
-          return reply.status(409).send({
-            error: "Conflict",
-            message: `No se puede cancelar la orden. ${describir(estadoActual)}`,
-            statusCode: 409,
-            timestamp: new Date().toISOString(),
-          });
-        }
-
-        const { rows } = await client.query(
-          `UPDATE ordenes SET estado = 'cancelada', actualizada_en = NOW()
-           WHERE id = $1 AND estado = $2
-           RETURNING *`,
-          [id, estadoActual]
-        );
-
-        if (rows.length === 0) {
-          await client.query("ROLLBACK");
-          return reply.status(409).send({
-            error: "Conflict",
-            message: `Estado de la orden cambió durante el procesamiento. Intente de nuevo.`,
-            statusCode: 409,
-            timestamp: new Date().toISOString(),
-          });
-        }
-
-        await publishEvent(EVENTS.ORDEN_CANCELADA, { ordenId: id, motivo }, correlationId, client);
-
-        const responseBody = { data: rows[0] };
-        if (idemKey) {
-          await saveIdempotent(idemKey, requestHash, 200, responseBody, client);
-        }
-        await client.query("COMMIT");
-        return responseBody;
-      } catch (err) {
-        await client.query("ROLLBACK");
-        throw err;
-      } finally {
-        client.release();
-      }
+      const actor = authActor(req);
+      return runTransition({
+        req,
+        reply,
+        id,
+        scope: "orden:cancelar",
+        siguiente: "cancelada",
+        eventName: EVENTS.ORDEN_CANCELADA,
+        idempotencyPayload: { ordenId: id, motivo: motivo ?? null },
+        extraSet: ", cancelada_en = NOW(), motivo_cancelacion = $4, cancelada_por = $5",
+        extraParams: [motivo ?? null, actor],
+        buildPayload: (ordenId, canceladaEn) => ({
+          ordenId,
+          ...(motivo === undefined ? {} : { motivo }),
+          canceladaEn,
+          canceladaPor: actor,
+        }),
+      });
     }
   );
 }

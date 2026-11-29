@@ -16,12 +16,24 @@ describe("orden.statemachine", () => {
       expect(puedeTransicionar("pendiente", "cancelada")).toBe(true);
     });
 
-    it("confirmada → pendiente: inválida (terminal)", () => {
-      expect(puedeTransicionar("confirmada", "pendiente")).toBe(false);
+    it("confirmada → enviada: válida", () => {
+      expect(puedeTransicionar("confirmada", "enviada")).toBe(true);
     });
 
-    it("confirmada → cancelada: inválida", () => {
-      expect(puedeTransicionar("confirmada", "cancelada")).toBe(false);
+    it("confirmada → cancelada: válida antes del envío", () => {
+      expect(puedeTransicionar("confirmada", "cancelada")).toBe(true);
+    });
+
+    it("enviada → entregada: válida", () => {
+      expect(puedeTransicionar("enviada", "entregada")).toBe(true);
+    });
+
+    it("enviada → cancelada: inválida después del envío", () => {
+      expect(puedeTransicionar("enviada", "cancelada")).toBe(false);
+    });
+
+    it("confirmada → pendiente: inválida", () => {
+      expect(puedeTransicionar("confirmada", "pendiente")).toBe(false);
     });
 
     it("cancelada → confirmada: inválida", () => {
@@ -33,7 +45,13 @@ describe("orden.statemachine", () => {
     });
 
     it("todos los estados están en ESTADOS_ORDEN", () => {
-      expect(ESTADOS_ORDEN).toEqual(["pendiente", "confirmada", "cancelada"]);
+      expect(ESTADOS_ORDEN).toEqual([
+        "pendiente",
+        "confirmada",
+        "enviada",
+        "entregada",
+        "cancelada",
+      ]);
     });
   });
 
@@ -45,8 +63,14 @@ describe("orden.statemachine", () => {
       expect(msg).toContain("cancelada");
     });
 
-    it("describe confirmada como terminal", () => {
-      expect(describir("confirmada")).toContain("terminal");
+    it("describe confirmada con envío y cancelación", () => {
+      const msg = describir("confirmada");
+      expect(msg).toContain("enviada");
+      expect(msg).toContain("cancelada");
+    });
+
+    it("describe entregada como terminal", () => {
+      expect(describir("entregada")).toContain("terminal");
     });
 
     it("describe cancelada como terminal", () => {
@@ -65,10 +89,10 @@ describe("orden.statemachine", () => {
     });
 
     it("terminal no permite más transiciones", () => {
-      const err = new TransicionInvalidaError("confirmada", "pendiente");
-      expect(err.actual).toBe("confirmada");
+      const err = new TransicionInvalidaError("entregada", "pendiente");
+      expect(err.actual).toBe("entregada");
       expect(err.message).toContain("terminal");
-      expect(err.message).toContain("confirmada");
+      expect(err.message).toContain("entregada");
     });
 
     it("terminal cancelada", () => {

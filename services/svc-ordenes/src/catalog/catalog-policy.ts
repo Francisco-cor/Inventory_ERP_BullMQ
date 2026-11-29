@@ -4,6 +4,8 @@ export interface CatalogSnapshot {
   productoId: string;
   sku: string;
   precio: number;
+  moneda?: string | null;
+  unidad?: string | null;
   activo: boolean;
   versionPrecio: number;
 }
@@ -12,6 +14,13 @@ export class CatalogProjectionNotReadyError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "CatalogProjectionNotReadyError";
+  }
+}
+
+export class CatalogUnknownProductError extends Error {
+  constructor(public readonly productoId: string) {
+    super(`El producto ${productoId} no existe en el catálogo`);
+    this.name = "CatalogUnknownProductError";
   }
 }
 
@@ -40,9 +49,7 @@ export async function canonicalizarDesdeProyeccion(
   return lineas.map((linea) => {
     const product = snapshots.get(linea.productoId);
     if (!product) {
-      throw new CatalogProjectionNotReadyError(
-        `La proyección de catálogo aún no contiene el producto ${linea.productoId}`
-      );
+      throw new CatalogUnknownProductError(linea.productoId);
     }
     if (!product.activo) {
       throw new CatalogProjectionMismatchError(`Producto ${linea.productoId} no está activo`);
@@ -56,6 +63,8 @@ export async function canonicalizarDesdeProyeccion(
       ...linea,
       sku: product.sku,
       precioUnitario: product.precio,
+      ...(product.moneda ? { moneda: product.moneda } : {}),
+      ...(product.unidad ? { unidad: product.unidad } : {}),
       versionPrecio: product.versionPrecio,
     };
   });

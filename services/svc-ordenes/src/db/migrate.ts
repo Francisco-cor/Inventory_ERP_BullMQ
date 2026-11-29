@@ -35,6 +35,21 @@ const migrations = [
     file: "009_retention_indexes.sql",
     downFile: "009_retention_indexes_down.sql",
   },
+  {
+    version: "010_idempotency_scope",
+    file: "010_idempotency_scope.sql",
+    downFile: "010_idempotency_scope_down.sql",
+  },
+  {
+    version: "011_order_lifecycle",
+    file: "011_order_lifecycle.sql",
+    downFile: "011_order_lifecycle_down.sql",
+  },
+  {
+    version: "012_catalog_currency_unit",
+    file: "012_catalog_currency_unit.sql",
+    downFile: "012_catalog_currency_unit_down.sql",
+  },
 ];
 
 const migrator = createMigrator({ migrations, migrationsDir, lockKey: 1002 });
