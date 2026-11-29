@@ -90,6 +90,8 @@ jobs:
         run: npm run test:unit --workspace=@erp/svc-stock -- --coverage --coverage.reportsDirectory=coverage
       - name: Unit tests + coverage (svc-obs)
         run: npm run test:unit --workspace=@erp/svc-obs -- --coverage --coverage.reportsDirectory=coverage
+      - name: Unit tests + coverage (svc-auth)
+        run: npm run test:unit --workspace=@erp/svc-auth -- --coverage --coverage.reportsDirectory=coverage
       - name: Contract tests
         run: npm --workspace=@erp/contract-tests test
       - name: Check coverage artifacts
@@ -98,6 +100,7 @@ jobs:
           test -f services/svc-productos/coverage/lcov.info
           test -f services/svc-stock/coverage/lcov.info
           test -f services/svc-obs/coverage/lcov.info
+          test -f services/svc-auth/coverage/lcov.info
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: node_modules/.cache/vitest
