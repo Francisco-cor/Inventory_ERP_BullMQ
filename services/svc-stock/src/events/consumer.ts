@@ -1,6 +1,11 @@
 import { createLogger } from "@erp/logger";
 import { EVENTS } from "@erp/event-bus";
-import type { DomainEvent, OrdenCreadaPayload, OrdenCanceladaPayload } from "@erp/shared-types";
+import type {
+  DomainEvent,
+  OrdenCreadaPayload,
+  OrdenCanceladaPayload,
+  OrdenEnviadaPayload,
+} from "@erp/shared-types";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { pool } from "../db/pool.js";
@@ -22,12 +27,19 @@ const OrdenCreadaSchema = z.object({
         sku: z.string().min(1),
         cantidad: z.number().int().min(1),
         precioUnitario: z.number().min(0),
+        unidad: z.string().optional(),
       })
     ),
     total: z.number().min(0),
+    moneda: z.string().length(3).optional(),
     creadaEn: z.string(),
     actualizadaEn: z.string().optional(),
   }),
+});
+
+const OrdenEnviadaSchema = z.object({
+  ordenId: z.string().uuid(),
+  enviadaEn: z.string(),
 });
 
 const OrdenCanceladaSchema = z.object({
@@ -64,12 +76,20 @@ async function resolverAlertaSiCorresponde(
   productoId: string,
   disponible: number
 ): Promise<void> {
-  if (disponible >= STOCK_UMBRAL) {
-    await client.query(
-      `UPDATE alertas_stock
-       SET resuelta = true, resuelta_en = NOW()
-       WHERE producto_id = $1 AND resuelta = false`,
-      [productoId]
+  if (disponible < STOCK_UMBRAL) return;
+  const { rows } = await client.query<{ sku: string }>(
+    `UPDATE alertas_stock
+     SET resuelta = true, resuelta_en = NOW()
+     WHERE producto_id = $1 AND resuelta = false
+     RETURNING sku`,
+    [productoId]
+  );
+  for (const row of rows) {
+    await publishEvent(
+      EVENTS.STOCK_ALERTA_RESUELTA,
+      { productoId, sku: row.sku, disponible, umbral: STOCK_UMBRAL },
+      undefined,
+      client
     );
   }
 }
@@ -130,13 +150,34 @@ async function onOrdenCreada(event: DomainEvent<OrdenCreadaPayload>): Promise<vo
       return;
     }
 
+    // A distinct event id for an order that already has an active reservation
+    // must not reserve twice. The advisory lock serializes concurrent events.
+    const { rows: existingReservations } = await client.query(
+      "SELECT 1 FROM reservas WHERE orden_id = $1 AND estado = 'activa' LIMIT 1",
+      [orden.id]
+    );
+    if (existingReservations.length > 0) {
+      await client.query("COMMIT");
+      log.info(`[consumer:stock] Orden ${orden.id} ya tiene reservas activas — se omite`);
+      return;
+    }
+
     // SAVEPOINT before touching stock rows so we can undo reservation changes
     // on insufficient-stock but still COMMIT the idempotency record.
     await client.query("SAVEPOINT pre_reservation");
 
     // Deterministic lock order prevents deadlocks between concurrent orders
-    // that contain the same products in a different order.
-    const lineas = [...orden.lineas].sort((a, b) => a.productoId.localeCompare(b.productoId));
+    // that contain the same product twice, or the same products in a
+    // different order. Duplicate lines are merged before locking.
+    const merged = new Map<string, (typeof orden.lineas)[number]>();
+    for (const linea of orden.lineas) {
+      const previous = merged.get(linea.productoId);
+      merged.set(
+        linea.productoId,
+        previous ? { ...previous, cantidad: previous.cantidad + linea.cantidad } : { ...linea }
+      );
+    }
+    const lineas = [...merged.values()].sort((a, b) => a.productoId.localeCompare(b.productoId));
 
     for (const linea of lineas) {
       // Upsert stock row if product not yet known
@@ -221,27 +262,34 @@ async function onOrdenCreada(event: DomainEvent<OrdenCreadaPayload>): Promise<vo
       if (s.length > 0 && s[0].disponible < STOCK_UMBRAL) {
         const tipo = tipoAlertaStock(s[0].disponible, STOCK_UMBRAL);
         if (!tipo) continue;
+        // Keep the original detection time on updates; only a new alert or a
+        // severity change is a new observable event.
+        const { rows: previous } = await client.query<{ tipo: string }>(
+          "SELECT tipo FROM alertas_stock WHERE producto_id = $1 AND resuelta = false",
+          [linea.productoId]
+        );
         await client.query(
           `INSERT INTO alertas_stock (producto_id, sku, nivel_actual, umbral, tipo)
            VALUES ($1, $2, $3, $4, $5)
            ON CONFLICT (producto_id) WHERE resuelta = false
            DO UPDATE SET nivel_actual = EXCLUDED.nivel_actual,
-                         tipo         = EXCLUDED.tipo,
-                         creada_en    = NOW()`,
+                         tipo         = EXCLUDED.tipo`,
           [linea.productoId, s[0].sku, s[0].disponible, STOCK_UMBRAL, tipo]
         );
-        await publishEvent(
-          EVENTS.STOCK_ALERTA,
-          {
-            productoId: linea.productoId,
-            sku: s[0].sku,
-            disponible: s[0].disponible,
-            umbral: STOCK_UMBRAL,
-            tipo,
-          },
-          event.correlationId,
-          client
-        );
+        if (previous.length === 0 || previous[0].tipo !== tipo) {
+          await publishEvent(
+            EVENTS.STOCK_ALERTA,
+            {
+              productoId: linea.productoId,
+              sku: s[0].sku,
+              disponible: s[0].disponible,
+              umbral: STOCK_UMBRAL,
+              tipo,
+            },
+            event.correlationId,
+            client
+          );
+        }
       }
     }
 
@@ -341,6 +389,80 @@ async function onOrdenCancelada(event: DomainEvent<OrdenCanceladaPayload>): Prom
   }
 }
 
+// orden.enviada → consumir las reservas activas (el stock reservado ya salió)
+async function onOrdenEnviada(event: DomainEvent<OrdenEnviadaPayload>): Promise<void> {
+  validateOrThrow(OrdenEnviadaSchema, event.payload, event.name);
+  assertExpectedSource(event, "svc-ordenes");
+  const { ordenId } = event.payload;
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+    await lockOrden(client, ordenId);
+
+    if (await isAlreadyProcessed(client, event.id, event.name)) {
+      await client.query("COMMIT");
+      log.info(`[consumer:stock] Skipping duplicate ${event.id}`);
+      return;
+    }
+
+    const { rows: reservas } = await client.query(
+      `SELECT producto_id, cantidad FROM reservas
+       WHERE orden_id = $1 AND estado = 'activa'
+       ORDER BY producto_id
+       FOR UPDATE`,
+      [ordenId]
+    );
+
+    for (const reserva of reservas) {
+      const { rowCount } = await client.query(
+        `UPDATE stock
+         SET reservado = reservado - $1, actualizado_en = NOW()
+         WHERE producto_id = $2 AND reservado >= $1`,
+        [reserva.cantidad, reserva.producto_id]
+      );
+      if ((rowCount ?? 0) === 0) {
+        throw new Error(
+          `Stock reservado inconsistente para producto ${reserva.producto_id} (orden ${ordenId})`
+        );
+      }
+
+      await client.query(
+        `UPDATE reservas
+         SET estado = 'consumida', consumida_en = NOW()
+         WHERE orden_id = $1 AND producto_id = $2 AND estado = 'activa'`,
+        [ordenId, reserva.producto_id]
+      );
+
+      await client.query(
+        `INSERT INTO movimientos_stock (producto_id, tipo, delta, referencia_id, motivo)
+         VALUES ($1, 'consumo', 0, $2, $3)`,
+        [reserva.producto_id, ordenId, `Consumo por envío de la orden ${ordenId}`]
+      );
+    }
+
+    if (reservas.length > 0) {
+      await publishEvent(
+        EVENTS.STOCK_CONSUMIDO,
+        {
+          ordenId,
+          items: reservas.map((r) => ({ productoId: r.producto_id, cantidad: r.cantidad })),
+        },
+        event.correlationId,
+        client
+      );
+    }
+
+    await client.query("COMMIT");
+    log.info(`[consumer:stock] Reservas consumidas para orden ${ordenId}`);
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 // producto.creado → inicializar stock
 async function onProductoCreado(
   event: DomainEvent<{ producto: { id: string; sku: string } }>
@@ -378,6 +500,7 @@ async function onProductoCreado(
 export function startEventConsumer(): void {
   eventBus.subscribe(EVENTS.ORDEN_CREADA, onOrdenCreada);
   eventBus.subscribe(EVENTS.ORDEN_CANCELADA, onOrdenCancelada);
+  eventBus.subscribe(EVENTS.ORDEN_ENVIADA, onOrdenEnviada);
   eventBus.subscribe(EVENTS.PRODUCTO_CREADO, onProductoCreado);
   eventBus.startWorker();
 }

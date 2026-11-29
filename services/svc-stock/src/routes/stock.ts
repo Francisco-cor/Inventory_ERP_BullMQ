@@ -22,31 +22,45 @@ async function registrarAlertaSiCorresponde(
   client?: PoolClient
 ): Promise<void> {
   if (disponible >= STOCK_UMBRAL) {
-    await (client ?? pool).query(
+    const { rows } = await (client ?? pool).query<{ sku: string }>(
       `UPDATE alertas_stock
        SET resuelta = true, resuelta_en = NOW()
-       WHERE producto_id = $1 AND resuelta = false`,
+       WHERE producto_id = $1 AND resuelta = false
+       RETURNING sku`,
       [productoId]
     );
+    for (const row of rows) {
+      await publishEvent(
+        EVENTS.STOCK_ALERTA_RESUELTA,
+        { productoId, sku: row.sku, disponible, umbral: STOCK_UMBRAL },
+        undefined,
+        client
+      );
+    }
     return;
   }
   const tipo = tipoAlertaStock(disponible, STOCK_UMBRAL);
   if (!tipo) return;
+  const { rows: previous } = await (client ?? pool).query<{ tipo: string }>(
+    "SELECT tipo FROM alertas_stock WHERE producto_id = $1 AND resuelta = false",
+    [productoId]
+  );
   await (client ?? pool).query(
     `INSERT INTO alertas_stock (producto_id, sku, nivel_actual, umbral, tipo)
      VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (producto_id) WHERE resuelta = false
      DO UPDATE SET nivel_actual = EXCLUDED.nivel_actual,
-                   tipo         = EXCLUDED.tipo,
-                   creada_en    = NOW()`,
+                   tipo         = EXCLUDED.tipo`,
     [productoId, sku, disponible, STOCK_UMBRAL, tipo]
   );
-  await publishEvent(
-    EVENTS.STOCK_ALERTA,
-    { productoId, sku, disponible, umbral: STOCK_UMBRAL, tipo },
-    undefined,
-    client
-  );
+  if (previous.length === 0 || previous[0].tipo !== tipo) {
+    await publishEvent(
+      EVENTS.STOCK_ALERTA,
+      { productoId, sku, disponible, umbral: STOCK_UMBRAL, tipo },
+      undefined,
+      client
+    );
+  }
 }
 
 export async function stockRoutes(app: FastifyInstance) {
@@ -166,9 +180,11 @@ export async function stockRoutes(app: FastifyInstance) {
     },
     async (req, reply) => {
       const idemKey = (req.headers["idempotency-key"] as string | undefined)?.trim();
+      const actor = req.auth?.kid ?? req.auth?.user?.id ?? req.auth?.role ?? "anonymous";
+      const idemCtx = idemKey ? { scope: "stock:ajustar", actor, key: idemKey } : undefined;
       let requestHash = "";
-      if (idemKey) {
-        if (idemKey.length < 8 || idemKey.length > 64) {
+      if (idemCtx) {
+        if (idemKey!.length < 8 || idemKey!.length > 64) {
           return reply.status(400).send({
             error: "ValidationError",
             message: "Idempotency-Key debe tener entre 8 y 64 caracteres",
@@ -181,7 +197,6 @@ export async function stockRoutes(app: FastifyInstance) {
           productoId: (req.params as { productoId: string }).productoId,
         });
       }
-
       const { productoId } = req.params as { productoId: string };
       const { delta, motivo } = req.body as { delta: number; motivo: string };
 
@@ -190,10 +205,10 @@ export async function stockRoutes(app: FastifyInstance) {
       try {
         await client.query("BEGIN");
 
-        if (idemKey) {
-          await lockIdempotencyKey(client, idemKey);
-          await removeExpiredIdempotencyKey(idemKey, client);
-          const cached = await getIdempotent(idemKey, requestHash, client);
+        if (idemCtx) {
+          await lockIdempotencyKey(client, idemCtx);
+          await removeExpiredIdempotencyKey(idemCtx, client);
+          const cached = await getIdempotent(idemCtx, requestHash, client);
           if (cached) {
             await client.query("COMMIT");
             if ("conflict" in cached) {
@@ -257,8 +272,8 @@ export async function stockRoutes(app: FastifyInstance) {
         );
 
         const responseBody = { data: updated[0] };
-        if (idemKey) {
-          await saveIdempotent(idemKey, requestHash, 200, responseBody, client);
+        if (idemCtx) {
+          await saveIdempotent(idemCtx, requestHash, 200, responseBody, client);
         }
         await registrarAlertaSiCorresponde(
           productoId,
@@ -283,6 +298,7 @@ export async function stockRoutes(app: FastifyInstance) {
   app.get(
     "/:productoId/movimientos",
     {
+      preHandler: [requireAuth],
       schema: {
         tags: ["stock"],
         summary: "Historial de movimientos de stock de un producto",

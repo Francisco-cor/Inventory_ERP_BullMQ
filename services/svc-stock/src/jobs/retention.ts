@@ -31,9 +31,21 @@ export async function runRetention(): Promise<number> {
     RETENTION_DAYS,
   ]);
   await remove(`DELETE FROM idempotency_keys WHERE expires_at < NOW()`);
-  await remove(`DELETE FROM movimientos_stock WHERE creado_en < NOW() - INTERVAL '1 day' * $1`, [
-    RETENTION_DAYS,
-  ]);
+  // movimientos_stock is the inventory ledger: deleting it breaks the audit
+  // trail and makes sum(delta) diverge from the aggregate. Archive it outside
+  // the service (or add an explicit archive table) before enabling any purge.
+  await remove(
+    `DELETE FROM reservas
+     WHERE estado IN ('liberada', 'consumida')
+       AND COALESCE(consumida_en, liberada_en, creada_en)
+           < NOW() - INTERVAL '1 day' * $1`,
+    [RETENTION_DAYS]
+  );
+  await remove(
+    `DELETE FROM alertas_stock
+     WHERE resuelta = true AND resuelta_en < NOW() - INTERVAL '1 day' * $1`,
+    [RETENTION_DAYS]
+  );
 
   if (total > 0) log.info(`[retention:stock] deleted ${total} rows`);
   return total;
