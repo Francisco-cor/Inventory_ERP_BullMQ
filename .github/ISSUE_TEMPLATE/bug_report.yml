@@ -1,0 +1,90 @@
+name: Bug report
+description: Report a reproducible defect in the services, the dashboard, or the local stack
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Remove secrets, tokens, private keys, and customer data before
+        posting. Security issues must go through the private process in SECURITY.md, not here.
+  - type: input
+    id: commit
+    attributes:
+      label: Commit or version
+      description: The commit hash or release you are running.
+      placeholder: e.g. e306b94
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment
+      description: How did you start the stack?
+      options:
+        - Base Compose stack (make up)
+        - Development stack (make dev)
+        - Demo (make demo)
+        - Custom or production-like deployment
+        - Not applicable
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Node version, npm version, Docker version, and Compose version.
+      placeholder: e.g. Ubuntu 24.04, Node 22.11, npm 10.9, Docker 27.3, Compose 2.30
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact commands or UI actions. Use a minimal reproduction when possible.
+      placeholder: |
+        1. cp .env.example .env
+        2. make up
+        3. curl ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead? Include the response, status code, and any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and health output
+      description: Relevant logs with secrets removed. Include the correlation ID if you have one.
+      render: shell
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Anything else that helps, such as recent changes, resource limits, or related issues.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched the existing issues and the documentation.
+          required: true
+        - label: I removed secrets, tokens, private keys, and customer data from this report.
+          required: true
+        - label: This is not a security vulnerability. Security reports follow SECURITY.md.
+          required: true

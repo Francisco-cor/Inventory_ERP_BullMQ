@@ -1,0 +1,9 @@
+blank_issues_enabled: false
+# Add contact_links for your fork's support and security channels, for example:
+# contact_links:
+#   - name: Documentation
+#     url: https://github.com/<owner>/<repo>/tree/main/docs
+#     about: Setup, configuration, deployment, and the runbook
+#   - name: Security report
+#     url: https://github.com/<owner>/<repo>/security/advisories/new
+#     about: Report a vulnerability privately
