@@ -152,6 +152,8 @@ jobs:
           docker compose -f docker-compose.yml -f docker-compose.dev.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.observability.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.external-secrets.yml config --quiet
+      - name: Validate documented env contract
+        run: node scripts/check-env-contract.mjs
       - name: Validate nginx config
         run: |
           bash scripts/gen-dev-certs.sh
