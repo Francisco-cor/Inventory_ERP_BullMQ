@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { EventEntry } from "../types.js";
+import { apiFetch } from "../lib/api.js";
 
 const MAX_EVENTS = 200;
 
@@ -108,8 +109,14 @@ export function useSse({ sseUrl, onSlaWarning, onEvent }: UseSseOptions) {
         es?.close();
         es = null;
         if (!active) return;
-        const delay = Math.min(1_000 * 2 ** attempt, 30_000);
+        // Jitter avoids a reconnect stampede when a replica restarts.
+        const base = Math.min(1_000 * 2 ** attempt, 30_000);
+        const delay = Math.round(base * (0.5 + Math.random() * 0.5));
         attempt += 1;
+        // EventSource does not expose the HTTP status. After a few failures,
+        // probe the session so an expired cookie returns to the login page
+        // instead of retrying forever. apiFetch dispatches erp:unauthorized.
+        if (attempt === 3) void apiFetch("/api/v1/auth/session").catch(() => void 0);
         reconnectTimer = setTimeout(connect, delay);
       };
     }
