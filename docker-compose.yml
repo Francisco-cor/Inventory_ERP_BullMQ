@@ -36,7 +36,6 @@ services:
   certgen:
     build:
       context: ./nginx/certgen
-    container_name: certgen
     restart: "no"
     volumes:
       - nginx-certs:/certs
@@ -46,7 +45,6 @@ services:
   # ── postgres-productos ──────────────────────────────────────────────────────
   postgres-productos:
     image: postgres:16-alpine
-    container_name: postgres-productos
     restart: unless-stopped
     environment:
       POSTGRES_DB: productos_db
@@ -73,7 +71,6 @@ services:
   # ── postgres-ordenes ────────────────────────────────────────────────────────
   postgres-ordenes:
     image: postgres:16-alpine
-    container_name: postgres-ordenes
     restart: unless-stopped
     environment:
       POSTGRES_DB: ordenes_db
@@ -100,7 +97,6 @@ services:
   # ── postgres-stock ──────────────────────────────────────────────────────────
   postgres-stock:
     image: postgres:16-alpine
-    container_name: postgres-stock
     restart: unless-stopped
     environment:
       POSTGRES_DB: stock_db
@@ -127,7 +123,6 @@ services:
   # ── redis ───────────────────────────────────────────────────────────────────
   redis:
     image: redis:7-alpine
-    container_name: redis
     restart: unless-stopped
     command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
     volumes:
@@ -152,7 +147,6 @@ services:
     build:
       context: .
       dockerfile: services/svc-productos/Dockerfile
-    container_name: svc-productos
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -214,7 +208,6 @@ services:
     build:
       context: .
       dockerfile: services/svc-ordenes/Dockerfile
-    container_name: svc-ordenes
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -278,7 +271,6 @@ services:
     build:
       context: .
       dockerfile: services/svc-stock/Dockerfile
-    container_name: svc-stock
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -339,7 +331,6 @@ services:
   # ── postgres-obs ────────────────────────────────────────────────────────────
   postgres-obs:
     image: postgres:16-alpine
-    container_name: postgres-obs
     restart: unless-stopped
     environment:
       POSTGRES_DB: obs_db
@@ -435,7 +426,6 @@ services:
     build:
       context: .
       dockerfile: services/svc-auth/Dockerfile
-    container_name: svc-auth
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -476,7 +466,6 @@ services:
     build:
       context: .
       dockerfile: dashboard/Dockerfile
-    container_name: dashboard
     restart: unless-stopped
     # Ya no se publica en el host: se accede por nginx en https://localhost/.
     expose:
@@ -497,7 +486,6 @@ services:
   # ── nginx (reverse proxy) ───────────────────────────────────────────────────
   nginx:
     image: nginx:1.27-alpine
-    container_name: nginx
     restart: unless-stopped
     ports:
       - "80:80"
