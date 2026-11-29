@@ -53,10 +53,14 @@ export interface ProductoCreadoPayload {
 export interface ProductoActualizadoPayload {
   productoId: string;
   cambios: Partial<Omit<Producto, "id" | "creadoEn">>;
+  /** Producer-side row timestamp used to reject stale deliveries. */
+  actualizadoEn?: string;
 }
 
 export interface ProductoEliminadoPayload {
   productoId: string;
+  /** Producer-side row timestamp used to reject stale deliveries. */
+  actualizadoEn?: string;
 }
 
 // ─── Orden ────────────────────────────────────────────────────────────────────
@@ -125,6 +129,27 @@ export interface StockItem {
   reservado: number;
   total: number;
   actualizadoEn: string;
+}
+
+export interface MovimientoStock {
+  id: string;
+  tipo: "ingreso" | "egreso" | "reserva" | "liberacion" | "ajuste";
+  delta: number;
+  referenciaId?: string;
+  motivo?: string;
+  creadoEn: string;
+}
+
+export interface StockAlerta {
+  id: string;
+  productoId: string;
+  sku: string;
+  nivelActual: number;
+  umbral: number;
+  tipo: "stock_bajo" | "stock_agotado";
+  resuelta: boolean;
+  creadaEn: string;
+  resueltaEn?: string;
 }
 
 export interface StockReservadoPayload {

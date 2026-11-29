@@ -1,6 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { CURRENT_SCHEMA_VERSION, validateEventPayload } from "@erp/event-bus";
-import { toProductoCreadoEvent } from "../../services/svc-productos/src/domain/producto-event.js";
+import {
+  toProductoActualizadoEvent,
+  toProductoCreadoEvent,
+  toProductoEliminadoEvent,
+} from "../../services/svc-productos/src/domain/producto-event.js";
 
 /**
  * Contract test — producto.creado
@@ -88,5 +92,26 @@ describe("contract — producto.creado (schema compartido + conversor real)", ()
 
   it("contrato: la versión de schema es la actual", () => {
     expect(CURRENT_SCHEMA_VERSION).toBe("1.0");
+  });
+
+  it("contrato: producto.actualizado incluye el timestamp del productor", () => {
+    const payload = toProductoActualizadoEvent(
+      productoRow.id,
+      { precio: 109.99 },
+      "2026-01-02T00:00:00.000Z"
+    );
+
+    expect(() => validateEventPayload("producto.actualizado", payload)).not.toThrow();
+    expect(payload.actualizadoEn).toBe("2026-01-02T00:00:00.000Z");
+  });
+
+  it("contrato: producto.eliminado incluye el timestamp del productor", () => {
+    const payload = toProductoEliminadoEvent(productoRow.id, "2026-01-03T00:00:00.000Z");
+
+    expect(() => validateEventPayload("producto.eliminado", payload)).not.toThrow();
+    expect(payload).toEqual({
+      productoId: productoRow.id,
+      actualizadoEn: "2026-01-03T00:00:00.000Z",
+    });
   });
 });

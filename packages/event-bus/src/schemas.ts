@@ -13,15 +13,22 @@ export const ProductoCreadoSchema = z.object({
     unidad: z.string().optional(),
     descripcion: z.string().optional(),
     activo: z.boolean().optional(),
+    actualizadoEn: z.string().optional(),
   }),
 });
 
 export const ProductoActualizadoSchema = z.object({
   productoId: z.string().uuid(),
   cambios: z.record(z.unknown()),
+  // Producer-side row timestamp: orders uses it to order out-of-order
+  // deliveries and to skip older snapshots.
+  actualizadoEn: z.string().optional(),
 });
 
-export const ProductoEliminadoSchema = z.object({ productoId: z.string().uuid() });
+export const ProductoEliminadoSchema = z.object({
+  productoId: z.string().uuid(),
+  actualizadoEn: z.string().optional(),
+});
 
 export const OrdenCreadaSchema = z.object({
   orden: z.object({

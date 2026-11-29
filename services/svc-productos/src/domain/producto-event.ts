@@ -7,9 +7,17 @@ export interface ProductoDbRowForEvent {
   moneda?: string | null;
   unidad: string | null;
   activo: boolean;
+  actualizado_en?: Date | string | null;
 }
 
-/** Normalizes PostgreSQL's row representation to the public event contract. */
+function iso(value: Date | string | null | undefined): string | undefined {
+  if (value === null || value === undefined) return undefined;
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
+
+/**
+ * Normalizes PostgreSQL's row representation to the public event contract.
+ */
 export function toProductoCreadoEvent(producto: ProductoDbRowForEvent) {
   return {
     producto: {
@@ -21,6 +29,35 @@ export function toProductoCreadoEvent(producto: ProductoDbRowForEvent) {
       ...(producto.moneda === null ? {} : { moneda: producto.moneda }),
       ...(producto.unidad === null ? {} : { unidad: producto.unidad }),
       activo: producto.activo,
+      ...(iso(producto.actualizado_en) ? { actualizadoEn: iso(producto.actualizado_en) } : {}),
     },
+  };
+}
+
+/**
+ * The update event carries the producer-side row timestamp so consumers can
+ * order deliveries and discard snapshots older than the projection.
+ */
+export function toProductoActualizadoEvent(
+  productoId: string,
+  cambios: Record<string, unknown>,
+  actualizadoEn: Date | string | null | undefined
+) {
+  const timestamp = iso(actualizadoEn);
+  return {
+    productoId,
+    cambios,
+    ...(timestamp ? { actualizadoEn: timestamp } : {}),
+  };
+}
+
+export function toProductoEliminadoEvent(
+  productoId: string,
+  actualizadoEn: Date | string | null | undefined
+) {
+  const timestamp = iso(actualizadoEn);
+  return {
+    productoId,
+    ...(timestamp ? { actualizadoEn: timestamp } : {}),
   };
 }

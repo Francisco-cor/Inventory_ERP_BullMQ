@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { toProductoCreadoEvent } from "./producto-event.js";
+import {
+  toProductoActualizadoEvent,
+  toProductoCreadoEvent,
+  toProductoEliminadoEvent,
+} from "./producto-event.js";
 
 describe("toProductoCreadoEvent", () => {
   it("normaliza precio numérico y omite descripción nula", () => {
@@ -43,5 +47,46 @@ describe("toProductoCreadoEvent", () => {
     });
 
     expect(result.producto).not.toHaveProperty("unidad");
+  });
+});
+
+describe("producer timestamps", () => {
+  it("includes the row timestamp in created events", () => {
+    const event = toProductoCreadoEvent({
+      id: "00000000-0000-4000-8000-000000000001",
+      sku: "SKU-1",
+      nombre: "Producto",
+      descripcion: null,
+      precio: 10,
+      unidad: "pza",
+      activo: true,
+      actualizado_en: new Date("2026-01-01T00:00:00.000Z"),
+    });
+
+    expect(event.producto).toMatchObject({ actualizadoEn: "2026-01-01T00:00:00.000Z" });
+  });
+
+  it("includes the row timestamp in update and delete events", () => {
+    expect(
+      toProductoActualizadoEvent(
+        "00000000-0000-4000-8000-000000000001",
+        { precio: 11 },
+        "2026-01-02T00:00:00.000Z"
+      )
+    ).toEqual({
+      productoId: "00000000-0000-4000-8000-000000000001",
+      cambios: { precio: 11 },
+      actualizadoEn: "2026-01-02T00:00:00.000Z",
+    });
+
+    expect(
+      toProductoEliminadoEvent(
+        "00000000-0000-4000-8000-000000000001",
+        new Date("2026-01-03T00:00:00.000Z")
+      )
+    ).toEqual({
+      productoId: "00000000-0000-4000-8000-000000000001",
+      actualizadoEn: "2026-01-03T00:00:00.000Z",
+    });
   });
 });
