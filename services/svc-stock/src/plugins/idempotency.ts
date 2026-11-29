@@ -30,7 +30,7 @@ function sortKeys(value: unknown): unknown {
 }
 
 function lockName(ctx: IdempotencyContext): string {
-  return `${ctx.scope}\u0000${ctx.actor}\u0000${ctx.key}`;
+  return JSON.stringify([ctx.scope, ctx.actor, ctx.key]);
 }
 
 /** Serializes access to one scoped key for the lifetime of the current transaction. */
