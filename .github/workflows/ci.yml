@@ -32,6 +32,8 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: "npm"
+      - name: Check Node toolchain coherence
+        run: node scripts/check-node-toolchain.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run format:check

@@ -34,7 +34,7 @@
   },
   "pretest": "npm run build:packages",
   "engines": {
-    "node": ">=22.0.0",
+    "node": ">=22.12.0",
     "npm": ">=10.0.0"
   },
   "devDependencies": {
