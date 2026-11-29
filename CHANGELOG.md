@@ -78,16 +78,66 @@ This section collects the open-source readiness work and the domain contract cha
 - The stock movement history requires authentication.
 - API keys remain constant-time compared and scoped; read-only keys cannot reach admin routes.
 
+### Second iteration (2026-11-29)
+
+**Added**
+
+- Catalog event inbox: `catalogo_eventos_pendientes` buffers `producto.actualizado` and
+  `producto.eliminado` that arrive before `producto.creado`, then replays them in producer order
+  instead of losing them in the DLQ. The retention job clears orphaned entries after seven days.
+- Producer-side `actualizadoEn` on `producto.*` events; the projection stores it as
+  `source_updated_at` and rejects older deliveries.
+- `CATALOG_MAX_STALENESS_MS` (default `0`, disabled) and an optional `versionPrecio` per order line
+  (409 when the client priced against a different price version).
+- Kustomize base and `local`/`prod` overlays under `deploy/k8s/`, with probes, network policies,
+  disruption budgets, an Ingress, and [docs/kubernetes.md](docs/kubernetes.md).
+- Release workflow that publishes six multi-arch images to GHCR with BuildKit provenance and SBOM
+  attestations, uploads SPDX SBOMs, and creates the GitHub Release. CodeQL runs on push, PR, and a
+  weekly schedule. See [docs/release.md](docs/release.md).
+- `ERP_HTTP_PORT` and `ERP_HTTPS_PORT` make the published nginx ports configurable (defaults 80 and
+  443), which allows `make demo` on hosts where those ports are taken.
+- ADR 017 for the canonical resource contracts and the catalog inbox.
+
+**Changed**
+
+- Products, stock, movements, and alerts now use canonical camelCase responses from
+  `@erp/shared-types`. The dashboard reads `creadoEn`/`actualizadoEn`/`nivelActual`; the old
+  database-shaped responses are gone.
+- Reviewed major upgrades: Zod 4, OpenTelemetry SDK 0.301 with resources 3.x, Bull Board 9,
+  `@fastify/swagger-ui` 6, Vitest 4, and Testcontainers 12. The unused `@pact-foundation/pact`
+  dependency was removed and npm overrides pin patched versions of transitive dev tooling.
+
+**Fixed**
+
+- The catalog price version is compared numerically; node-postgres returns `BIGINT` as a string, so
+  a correct client `versionPrecio` used to receive a spurious 409.
+- `scripts/restore-drill.sh` resolves the backup directory to an absolute path, because Docker bind
+  mounts reject the relative path used in the documented invocation.
+- A real end-to-end demo and a restore drill from live 4-database dumps were executed and recorded
+  (18/18 E2E tests, four dumps restored with matching row counts).
+
+**Security**
+
+- `npm audit --omit=dev` reports zero vulnerabilities. The full tree (including dev dependencies)
+  has no high or critical findings; seven moderate findings remain in Testcontainers' archiver/glob
+  chain.
+
+**Documented gaps after this iteration**
+
+- `make demo` was executed with alternate ports, not on ports 80/443.
+- The Kubernetes manifests are schema-validated and rendered, but not applied to a live cluster.
+- The release workflow has not run on GitHub Actions; actions are pinned to commit SHAs.
+- No tagged release, image signing, or in-cluster database has been produced yet.
+
 ### Not included yet
 
 These are planned or documented gaps. They are not part of this release:
 
-- Locale-aware money formatting in the dashboard.
-- Separate migration job, published images, and Kubernetes manifests. The production Compose
-  overlay is included above but remains a single-host topology.
+- A tagged release, image signing (cosign), and a published SBOM artifact. The workflows exist but
+  have not run on GitHub Actions.
 - Internal TLS for PostgreSQL and Redis.
 - Multi-tenancy, OIDC, multi-currency conversion, warehouses, lots, and partial shipments.
-- A tagged release, signed images, and an SBOM.
+- An in-cluster PostgreSQL/Redis topology, PITR, and backup CronJobs.
 
 ## [1.0.0] - 2026-11-13
 

@@ -75,6 +75,18 @@ Out of scope:
 - PostgreSQL and Redis are not published publicly in the base stack. The Redis and database ports
   are bound to `127.0.0.1`.
 
+## Dependency posture (2026-11-29)
+
+- `npm audit --omit=dev` reports **zero** known vulnerabilities.
+- The full tree, including dev dependencies, has **no high or critical** findings. Seven moderate
+  findings remain in Testcontainers' `archiver`/`glob` chain, which is used only by integration
+  tests and is not part of any image.
+- Dependabot covers the root npm workspace, the dashboard, GitHub Actions, and Docker base images.
+  CI installs from `package-lock.json`; the release workflow emits BuildKit provenance and SBOM
+  attestations; CodeQL runs on push, pull request, and a weekly schedule.
+- The audit is a point-in-time signal, not a guarantee. A reachable vulnerability that the registry
+  database does not flag is still in scope for a report.
+
 ## Known limitations
 
 These are documented gaps, not surprises:
@@ -88,7 +100,9 @@ These are documented gaps, not surprises:
   user database, password reset, or account lockout beyond the login rate limit.
 - **No centralized audit log for admin actions.** Events and application logs are the record. They
   are not tamper-evident.
-- **No signed images or SBOM yet.** Verify the source commit and build your own images.
+- **Images are not signed yet.** The release workflow produces SBOMs and provenance attestations,
+  but cosign signing and a verification policy are not implemented. Verify the source commit and
+  build your own images if you need a trusted chain.
 - **No PITR in the repository scripts.** Use provider snapshots or WAL archiving.
 
 ## Hardening checklist for operators
@@ -102,7 +116,7 @@ These are documented gaps, not surprises:
 - Keep PostgreSQL and Redis on a private network. Require Redis authentication.
 - Store secrets in a secret manager or a file referenced by `*_FILE`; do not bake them into images.
 - Scrape `/metrics` internally. Do not publish it.
-- Run `npm audit --omit=dev --audit-level=critical` and review the result before a release.
+- Run `npm audit --omit=dev --audit-level=high` and review the result before a release.
 - Back up the databases and test a restore.
 - Monitor the DLQ and the outbox lag.
 

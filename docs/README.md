@@ -39,6 +39,7 @@ translation of the English one.
 - [ADR 014: inventory lifecycle](adr/014-ciclo-inventario.md) (Proposed, largely implemented)
 - [ADR 015: open-source governance](adr/015-open-source-gobernanza.md) (Proposed)
 - [ADR 016: portable deployment](adr/016-despliegue-portable.md) (Proposed)
+- [ADR 017: canonical resource contracts and catalog inbox](adr/017-contrato-canonico-y-bandeja-catalogo.md)
 
 ## Operate and test
 
