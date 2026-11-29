@@ -3,7 +3,16 @@ import { randomUUID } from "node:crypto";
 import { pool } from "../db/pool.js";
 import { publishEvent } from "../events/publisher.js";
 import { CrearProductoSchema, ActualizarProductoSchema } from "../domain/producto.schema.js";
-import { toProductoCreadoEvent } from "../domain/producto-event.js";
+import {
+  toProductoActualizadoEvent,
+  toProductoCreadoEvent,
+  toProductoEliminadoEvent,
+} from "../domain/producto-event.js";
+import {
+  mapProducto,
+  PRODUCTO_SELECT_COLUMNS,
+  type ProductoDbRow,
+} from "../domain/producto.mapper.js";
 import { requireAuth, requireRole } from "../plugins/auth.js";
 import { config } from "../config.js";
 
@@ -32,8 +41,8 @@ export async function productosRoutes(app: FastifyInstance) {
       };
       const offset = (page - 1) * pageSize;
 
-      const { rows: data } = await pool.query(
-        `SELECT id, sku, nombre, descripcion, precio, moneda, unidad, activo, creado_en, actualizado_en
+      const { rows } = await pool.query<ProductoDbRow>(
+        `SELECT ${PRODUCTO_SELECT_COLUMNS}
          FROM productos
          WHERE activo = true
          ORDER BY creado_en DESC, id DESC
@@ -46,7 +55,7 @@ export async function productosRoutes(app: FastifyInstance) {
       );
 
       return {
-        data,
+        data: rows.map(mapProducto),
         meta: {
           total: Number(count[0].total),
           page,
@@ -74,7 +83,10 @@ export async function productosRoutes(app: FastifyInstance) {
     },
     async (req, reply) => {
       const { id } = req.params as { id: string };
-      const { rows } = await pool.query("SELECT * FROM productos WHERE id = $1", [id]);
+      const { rows } = await pool.query<ProductoDbRow>(
+        `SELECT ${PRODUCTO_SELECT_COLUMNS} FROM productos WHERE id = $1`,
+        [id]
+      );
 
       if (rows.length === 0) {
         return reply.status(404).send({
@@ -85,7 +97,7 @@ export async function productosRoutes(app: FastifyInstance) {
         });
       }
 
-      return { data: rows[0] };
+      return { data: mapProducto(rows[0]) };
     }
   );
 
@@ -145,7 +157,10 @@ export async function productosRoutes(app: FastifyInstance) {
           client
         );
         await client.query("COMMIT");
-        return reply.status(201).send({ data: producto });
+        return reply
+          .header("Location", `/api/v1/productos/${id}`)
+          .status(201)
+          .send({ data: mapProducto(producto as ProductoDbRow) });
       } catch (err) {
         await client.query("ROLLBACK");
         // 23505 = unique_violation. El único UNIQUE de productos es el SKU:
@@ -249,16 +264,13 @@ export async function productosRoutes(app: FastifyInstance) {
 
         await publishEvent(
           "producto.actualizado",
-          {
-            productoId: id,
-            cambios,
-          },
+          toProductoActualizadoEvent(id, cambios, rows[0].actualizado_en),
           (req.headers["x-correlation-id"] as string | undefined) ?? randomUUID(),
           client
         );
 
         await client.query("COMMIT");
-        return { data: rows[0] };
+        return { data: mapProducto(rows[0] as ProductoDbRow) };
       } catch (err) {
         await client.query("ROLLBACK");
         throw err;
@@ -289,8 +301,10 @@ export async function productosRoutes(app: FastifyInstance) {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        const { rows } = await client.query(
-          "UPDATE productos SET activo = false WHERE id = $1 AND activo = true RETURNING id",
+        const { rows } = await client.query<{ id: string; actualizado_en: Date | string }>(
+          `UPDATE productos SET activo = false
+           WHERE id = $1 AND activo = true
+           RETURNING id, actualizado_en`,
           [id]
         );
 
@@ -304,7 +318,12 @@ export async function productosRoutes(app: FastifyInstance) {
           });
         }
 
-        await publishEvent("producto.eliminado", { productoId: id }, correlationId, client);
+        await publishEvent(
+          "producto.eliminado",
+          toProductoEliminadoEvent(id, rows[0].actualizado_en),
+          correlationId,
+          client
+        );
         await client.query("COMMIT");
         return reply.status(204).send();
       } catch (err) {
