@@ -22,3 +22,6 @@ openapi/
 nginx/certs/
 # Certificados reales montados por docker-compose.prod.yml
 /certs/
+
+# Worktrees locales de workstreams
+.worktrees/
