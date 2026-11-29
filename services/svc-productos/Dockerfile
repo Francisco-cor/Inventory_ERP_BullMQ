@@ -84,6 +84,14 @@ COPY package.json ./
 WORKDIR /app/services/svc-productos
 EXPOSE 3001
 
+# Liveness only: /health/live does not touch Postgres or Redis, so a
+# dependency outage cannot make Docker restart an otherwise healthy process.
+# Readiness (/health/ready: DB + Redis + draining) stays a Compose/K8s probe.
+# Compose overrides this with /health; the image default keeps the container
+# useful outside Compose.
+HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=5 \
+  CMD curl -fsS http://127.0.0.1:3001/health/live || exit 1
+
 USER node
 ENTRYPOINT ["dumb-init", "--"]
 CMD ["node", "dist/index.js"]
