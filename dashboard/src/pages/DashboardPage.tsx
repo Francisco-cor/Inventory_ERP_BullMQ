@@ -9,6 +9,7 @@ import { StockAlerts } from "../components/StockAlerts.js";
 import { SlaChart } from "../components/SlaChart.js";
 import { StockLevelChart } from "../components/StockLevelChart.js";
 import { useToast } from "../components/ui/toast.js";
+import { useI18n } from "../i18n/index.js";
 
 const API_BASE: string = import.meta.env.VITE_API_BASE ?? "";
 const SSE_URL = `${API_BASE}/api/v1/obs/events/stream`;
@@ -16,17 +17,21 @@ const SSE_URL = `${API_BASE}/api/v1/obs/events/stream`;
 export function DashboardPage() {
   const [slaWarningIds, setSlaWarningIds] = useState<Set<string>>(new Set());
   const { toast } = useToast();
+  const { t } = useI18n();
 
   const handleSlaWarning = useCallback(
     (alert: { ordenId: string; creadaEn: string; segundosPendiente: number }) => {
       setSlaWarningIds((prev) => new Set([...prev, alert.ordenId]));
       toast({
-        title: "⚠ SLA Warning",
-        description: `Orden ${alert.ordenId.slice(0, 8)} pendiente ${alert.segundosPendiente}s`,
+        title: t("dashboard.slaWarningTitle"),
+        description: t("dashboard.slaWarningDescription", {
+          id: alert.ordenId.slice(0, 8),
+          seconds: alert.segundosPendiente,
+        }),
         variant: "destructive",
       });
     },
-    [toast]
+    [toast, t]
   );
 
   const { events, connected, clear } = useSse({ sseUrl: SSE_URL, onSlaWarning: handleSlaWarning });

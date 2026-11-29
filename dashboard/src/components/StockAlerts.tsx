@@ -2,6 +2,8 @@ import { useStockAlerts } from "../hooks/useStock.js";
 import { Card, CardHeader, CardTitle, CardContent } from "./ui/card.js";
 import { Badge } from "./ui/badge.js";
 import { Skeleton } from "./ui/skeleton.js";
+import { useI18n } from "../i18n/index.js";
+import { formatTime } from "../lib/format.js";
 
 interface Props {
   apiBase: string;
@@ -9,6 +11,7 @@ interface Props {
 
 export function StockAlerts({ apiBase }: Props) {
   const { data: alerts = [], isLoading, error } = useStockAlerts(apiBase);
+  const { t, locale } = useI18n();
 
   const active = alerts.filter((a) => !a.resuelta);
 
@@ -16,10 +19,12 @@ export function StockAlerts({ apiBase }: Props) {
     return (
       <Card>
         <CardHeader>
-          <CardTitle>Alertas de Stock</CardTitle>
+          <CardTitle>{t("stockAlerts.title")}</CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-sm text-red-400">Error: {(error as Error).message}</p>
+          <p className="text-sm text-red-400">
+            {t("stockAlerts.error")}: {(error as Error).message}
+          </p>
         </CardContent>
       </Card>
     );
@@ -29,20 +34,22 @@ export function StockAlerts({ apiBase }: Props) {
     <Card className="overflow-hidden">
       <CardHeader className="flex flex-row items-center justify-between border-b bg-[#0d1117] py-3">
         <CardTitle className="flex items-center gap-2">
-          {active.length > 0 && <span className="text-amber-400">⚠</span>} Alertas de Stock
+          {active.length > 0 && <span className="text-amber-400">⚠</span>} {t("stockAlerts.title")}
         </CardTitle>
         <Badge variant={active.length ? "warning" : "secondary"} className="ml-auto">
-          {active.length} activa{active.length !== 1 ? "s" : ""}
+          {active.length === 1
+            ? t("stockAlerts.active.one", { count: active.length })
+            : t("stockAlerts.active.other", { count: active.length })}
         </Badge>
       </CardHeader>
       <CardContent className="p-3 max-h-[280px] overflow-y-auto">
         {isLoading ? (
-          <div className="space-y-2">
+          <div className="space-y-2" role="status" aria-label={t("stockAlerts.loadingAria")}>
             <Skeleton className="h-16 w-full" />
             <Skeleton className="h-16 w-full" />
           </div>
         ) : active.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">✓ Sin alertas activas</p>
+          <p className="py-6 text-center text-sm text-muted-foreground">{t("stockAlerts.empty")}</p>
         ) : (
           <div className="flex flex-col gap-2">
             {active.map((a) => (
@@ -50,12 +57,12 @@ export function StockAlerts({ apiBase }: Props) {
                 <div className="flex justify-between">
                   <span className="text-sm font-bold text-amber-400">{a.sku}</span>
                   <span className="text-xs text-foreground">
-                    {a.disponible} / {a.umbral} uds
+                    {t("stockAlerts.units", { available: a.disponible, threshold: a.umbral })}
                   </span>
                 </div>
                 <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
                   <code>{a.productoId.slice(0, 13)}…</code>
-                  <span>{new Date(a.creadaEn).toLocaleTimeString()}</span>
+                  <span>{formatTime(a.creadaEn, locale)}</span>
                 </div>
                 <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
                   <div

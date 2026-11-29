@@ -11,8 +11,10 @@ import {
 } from "recharts";
 import { Card, CardHeader, CardTitle, CardContent } from "./ui/card.js";
 import type { StockAlertItem } from "../hooks/useStock.js";
+import { useI18n } from "../i18n/index.js";
 
 export function StockLevelChart({ alerts }: { alerts: StockAlertItem[] }) {
+  const { t } = useI18n();
   const data = alerts.slice(0, 10).map((a) => ({
     sku: a.sku.slice(0, 10),
     disponible: a.disponible,
@@ -24,10 +26,10 @@ export function StockLevelChart({ alerts }: { alerts: StockAlertItem[] }) {
     return (
       <Card>
         <CardHeader>
-          <CardTitle>Stock — Disponible vs Umbral</CardTitle>
+          <CardTitle>{t("stockChart.title")}</CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="py-8 text-center text-sm text-muted-foreground">Sin datos de stock</p>
+          <p className="py-8 text-center text-sm text-muted-foreground">{t("stockChart.empty")}</p>
         </CardContent>
       </Card>
     );
@@ -37,9 +39,9 @@ export function StockLevelChart({ alerts }: { alerts: StockAlertItem[] }) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center justify-between">
-          <span>Stock — Disponible vs Umbral</span>
+          <span>{t("stockChart.title")}</span>
           <span className="text-xs font-normal text-muted-foreground">
-            {data.length} SKUs con alertas
+            {t("stockChart.summary", { count: data.length })}
           </span>
         </CardTitle>
       </CardHeader>
@@ -71,7 +73,7 @@ export function StockLevelChart({ alerts }: { alerts: StockAlertItem[] }) {
                 }}
                 formatter={(value: number, name: string) => [
                   value,
-                  name === "disponible" ? "Disponible" : "Umbral",
+                  name === "disponible" ? t("stockChart.available") : t("stockChart.threshold"),
                 ]}
               />
               <Bar dataKey="disponible" radius={[0, 4, 4, 0]} barSize={10}>
@@ -84,9 +86,7 @@ export function StockLevelChart({ alerts }: { alerts: StockAlertItem[] }) {
             </BarChart>
           </ResponsiveContainer>
         </div>
-        <p className="mt-2 text-[10px] text-muted-foreground">
-          Verde: stock ok · Rojo: por debajo del umbral · Línea naranja: umbral
-        </p>
+        <p className="mt-2 text-[10px] text-muted-foreground">{t("stockChart.legend")}</p>
       </CardContent>
     </Card>
   );

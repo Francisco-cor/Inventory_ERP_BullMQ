@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { EventLog } from "./EventLog.js";
 import type { EventEntry } from "../types.js";
+import { I18nProvider } from "../i18n/index.js";
 
 const mockEvents: EventEntry[] = [
   {
@@ -22,9 +23,17 @@ const mockEvents: EventEntry[] = [
   },
 ];
 
+function renderLog(events: EventEntry[], connected: boolean) {
+  return render(
+    <I18nProvider initialLocale="es">
+      <EventLog events={events} connected={connected} />
+    </I18nProvider>
+  );
+}
+
 describe("EventLog", () => {
   it("renders events and connected badge", () => {
-    render(<EventLog events={mockEvents} connected={true} />);
+    renderLog(mockEvents, true);
     expect(screen.getByText("Event Log")).toBeInTheDocument();
     expect(screen.getByText("orden.creada")).toBeInTheDocument();
     expect(screen.getByText("stock.reservado")).toBeInTheDocument();
@@ -32,12 +41,12 @@ describe("EventLog", () => {
   });
 
   it("shows disconnected when not connected", () => {
-    render(<EventLog events={[]} connected={false} />);
+    renderLog([], false);
     expect(screen.getByText("○ desconectado")).toBeInTheDocument();
   });
 
   it("filters events by the search input", async () => {
-    render(<EventLog events={mockEvents} connected={true} />);
+    renderLog(mockEvents, true);
     fireEvent.change(screen.getByLabelText(/Filtrar eventos/), {
       target: { value: "stock" },
     });
@@ -47,7 +56,7 @@ describe("EventLog", () => {
   });
 
   it("empty state shows esperando", () => {
-    render(<EventLog events={[]} connected={true} />);
+    renderLog([], true);
     expect(screen.getByText("Esperando eventos…")).toBeInTheDocument();
   });
 });

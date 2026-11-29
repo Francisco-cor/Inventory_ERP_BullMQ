@@ -4,9 +4,9 @@ export function Skeleton({ className, ...props }: React.HTMLAttributes<HTMLDivEl
   return <div className={cn("animate-pulse rounded-md bg-muted", className)} {...props} />;
 }
 
-export function TableSkeleton({ rows = 3 }: { rows?: number }) {
+export function TableSkeleton({ rows = 3, ariaLabel }: { rows?: number; ariaLabel?: string }) {
   return (
-    <div className="space-y-2 p-4">
+    <div className="space-y-2 p-4" role="status" aria-label={ariaLabel}>
       {Array.from({ length: rows }).map((_, i) => (
         <Skeleton key={i} className="h-10 w-full" />
       ))}

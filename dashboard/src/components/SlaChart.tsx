@@ -10,6 +10,7 @@ import {
 } from "recharts";
 import type { OrdenSla } from "../types.js";
 import { Card, CardHeader, CardTitle, CardContent } from "./ui/card.js";
+import { useI18n, type TranslationKey } from "../i18n/index.js";
 
 const COLORS: Record<string, string> = {
   pendiente: "#e3b341",
@@ -18,7 +19,15 @@ const COLORS: Record<string, string> = {
   sla_warning: "#ff6b6b",
 };
 
+const STATE_KEY: Record<string, TranslationKey> = {
+  pendiente: "order.state.pendiente",
+  confirmada: "order.state.confirmada",
+  cancelada: "order.state.cancelada",
+  sla_warning: "sla.state.warning",
+};
+
 export function SlaChart({ ordenes }: { ordenes: OrdenSla[] }) {
+  const { t } = useI18n();
   // Histogram buckets: 0-5s, 5-15s, 15-30s, 30-60s, 60s+
   const buckets = [
     { label: "0-5s", min: 0, max: 5, count: 0, fill: "#3fb950" },
@@ -36,13 +45,26 @@ export function SlaChart({ ordenes }: { ordenes: OrdenSla[] }) {
 
   const slaWarnings = ordenes.filter((o) => o.estadoSla === "sla_warning").length;
 
+  if (ordenes.length === 0) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("sla.title")}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="py-8 text-center text-sm text-muted-foreground">{t("sla.empty")}</p>
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center justify-between">
-          <span>SLA — Duración de órdenes</span>
+          <span>{t("sla.title")}</span>
           <span className="text-xs font-normal text-muted-foreground">
-            {ordenes.length} órdenes · {slaWarnings} SLA warnings
+            {t("sla.summary", { orders: ordenes.length, warnings: slaWarnings })}
           </span>
         </CardTitle>
       </CardHeader>
@@ -79,10 +101,11 @@ export function SlaChart({ ordenes }: { ordenes: OrdenSla[] }) {
             </BarChart>
           </ResponsiveContainer>
         </div>
-        <div className="mt-2 flex gap-2 text-[10px] text-muted-foreground">
-          {Object.entries(COLORS).map(([k, v]) => (
-            <span key={k} className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full" style={{ background: v }} /> {k}
+        <div className="mt-2 flex flex-wrap gap-2 text-[10px] text-muted-foreground">
+          {Object.keys(COLORS).map((key) => (
+            <span key={key} className="flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full" style={{ background: COLORS[key] }} />{" "}
+              {STATE_KEY[key] ? t(STATE_KEY[key]) : key}
             </span>
           ))}
         </div>

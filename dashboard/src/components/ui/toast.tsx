@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cn } from "../../lib/utils.js";
+import { useI18n } from "../../i18n/index.js";
 
 type Toast = {
   id: string;
@@ -16,6 +17,7 @@ const ToastContext = React.createContext<{
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = React.useState<Toast[]>([]);
+  const { t } = useI18n();
 
   const toast = React.useCallback((t: Omit<Toast, "id">) => {
     const id = Math.random().toString(36).slice(2);
@@ -33,7 +35,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       <div
         className="fixed bottom-4 right-4 z-50 flex flex-col gap-2"
         role="region"
-        aria-label="Notificaciones"
+        aria-label={t("toasts.regionLabel")}
         aria-live="polite"
       >
         {toasts.map((t) => (

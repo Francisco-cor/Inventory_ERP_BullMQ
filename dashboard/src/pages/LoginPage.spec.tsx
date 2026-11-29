@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../auth/AuthContext.js";
 import { LoginPage } from "./LoginPage.js";
+import { I18nProvider } from "../i18n/index.js";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -29,9 +30,11 @@ describe("LoginPage", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(
-      <AuthProvider>
-        <LoginPage />
-      </AuthProvider>
+      <I18nProvider initialLocale="es">
+        <AuthProvider>
+          <LoginPage />
+        </AuthProvider>
+      </I18nProvider>
     );
 
     fireEvent.change(await screen.findByLabelText(/usuario/i), {
@@ -67,9 +70,11 @@ describe("LoginPage", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(
-      <AuthProvider>
-        <LoginPage />
-      </AuthProvider>
+      <I18nProvider initialLocale="es">
+        <AuthProvider>
+          <LoginPage />
+        </AuthProvider>
+      </I18nProvider>
     );
 
     fireEvent.change(await screen.findByLabelText(/usuario/i), {
@@ -80,6 +85,6 @@ describe("LoginPage", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /entrar/i }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Credenciales inválidas");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Usuario o contraseña incorrectos");
   });
 });

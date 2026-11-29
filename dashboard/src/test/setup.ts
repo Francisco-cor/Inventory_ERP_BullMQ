@@ -42,3 +42,22 @@ globalThis.EventSource = class {
     if (type === "event") this.onmessage?.(ev);
   }
 } as unknown as typeof EventSource;
+
+// Node 26 can expose a jsdom without localStorage; provide an in-memory
+// implementation so language persistence and other UI state can be tested.
+if (typeof window !== "undefined" && !window.localStorage) {
+  const store = new Map<string, string>();
+  Object.defineProperty(window, "localStorage", {
+    value: {
+      get length() {
+        return store.size;
+      },
+      clear: () => store.clear(),
+      getItem: (key: string) => store.get(key) ?? null,
+      key: (index: number) => [...store.keys()][index] ?? null,
+      removeItem: (key: string) => store.delete(key),
+      setItem: (key: string, value: string) => store.set(key, String(value)),
+    },
+    configurable: true,
+  });
+}

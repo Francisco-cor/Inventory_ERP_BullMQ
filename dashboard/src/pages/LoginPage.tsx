@@ -9,9 +9,13 @@ import {
   CardTitle,
 } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
+import { LanguageSelect } from "../components/LanguageSelect.js";
+import { useI18n } from "../i18n/index.js";
+import { ApiError } from "../lib/api.js";
 
 export function LoginPage() {
   const { login } = useAuth();
+  const { t } = useI18n();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -24,24 +28,29 @@ export function LoginPage() {
     try {
       await login(username.trim(), password);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo iniciar sesión");
+      if (err instanceof ApiError && err.status === 401) setError(t("login.invalidCredentials"));
+      else if (err instanceof ApiError && err.status === 429) setError(t("login.tooManyAttempts"));
+      else setError(err instanceof Error ? err.message : t("login.error"));
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background p-4">
+    <main className="relative flex min-h-screen items-center justify-center bg-background p-4">
+      <div className="absolute right-4 top-4">
+        <LanguageSelect />
+      </div>
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>ERP Observability</CardTitle>
-          <CardDescription>Inicie sesión para ver el dashboard</CardDescription>
+          <CardTitle>{t("app.title")}</CardTitle>
+          <CardDescription>{t("login.description")}</CardDescription>
         </CardHeader>
         <CardContent>
           <form className="space-y-4" onSubmit={handleSubmit} noValidate>
             <div className="space-y-1">
               <label htmlFor="username" className="text-xs font-medium text-foreground">
-                Usuario
+                {t("login.username")}
               </label>
               <Input
                 id="username"
@@ -55,7 +64,7 @@ export function LoginPage() {
             </div>
             <div className="space-y-1">
               <label htmlFor="password" className="text-xs font-medium text-foreground">
-                Contraseña
+                {t("login.password")}
               </label>
               <Input
                 id="password"
@@ -75,7 +84,7 @@ export function LoginPage() {
             ) : null}
 
             <Button type="submit" className="w-full" disabled={submitting}>
-              {submitting ? "Entrando…" : "Entrar"}
+              {submitting ? t("login.submitting") : t("login.submit")}
             </Button>
           </form>
         </CardContent>

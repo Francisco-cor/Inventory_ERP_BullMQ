@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { setupServer } from "msw/node";
 import { http, HttpResponse } from "msw";
 import { OrdersTable } from "./OrdersTable.js";
+import { I18nProvider } from "../i18n/index.js";
 
 const server = setupServer(
   http.get("/api/v1/obs/sla/ordenes", () => {
@@ -30,7 +31,9 @@ function wrapper({ children }: { children: React.ReactNode }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return (
     <QueryClientProvider client={qc}>
-      <MemoryRouter>{children}</MemoryRouter>
+      <I18nProvider initialLocale="es">
+        <MemoryRouter>{children}</MemoryRouter>
+      </I18nProvider>
     </QueryClientProvider>
   );
 }
@@ -40,7 +43,7 @@ describe("OrdersTable", () => {
     render(<OrdersTable apiBase="" />, { wrapper });
     expect(screen.getByText("Órdenes — SLA")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/11111111/)).toBeInTheDocument());
-    expect(screen.getByText("PENDIENTE")).toBeInTheDocument();
+    expect(screen.getByText("Pendiente")).toBeInTheDocument();
     const row = screen.getByRole("link", { name: /Abrir orden/ });
     expect(row).toHaveAttribute("tabindex", "0");
   });
