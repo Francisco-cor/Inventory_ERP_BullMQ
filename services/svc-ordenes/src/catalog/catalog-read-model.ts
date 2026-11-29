@@ -34,7 +34,7 @@ export async function canonicalizarLineasDesdeCatalogoLocal(
         async (productIds) => {
           const { rows } = await pool.query<CatalogSnapshot>(
             `SELECT producto_id AS "productoId", sku, precio::float8 AS precio,
-                    moneda, unidad, activo, version_precio AS "versionPrecio",
+                    moneda, unidad, activo, version_precio::int AS "versionPrecio",
                     EXTRACT(EPOCH FROM (NOW() - synced_at)) * 1000 AS "ageMs"
              FROM catalogo_productos
              WHERE producto_id = ANY($1::uuid[])`,

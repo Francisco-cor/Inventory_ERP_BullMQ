@@ -107,4 +107,18 @@ describe("catalog read model policy", () => {
       ])
     ).rejects.toBeInstanceOf(CatalogProjectionMismatchError);
   });
+
+  it("coerces the price version when the driver returns a BIGINT string", async () => {
+    const result = await canonicalizarDesdeProyeccion([{ ...line, versionPrecio: 4 }], async () => [
+      {
+        productoId: PRODUCT_ID,
+        sku: "SKU-001",
+        precio: 89.99,
+        activo: true,
+        versionPrecio: "4" as unknown as number,
+      },
+    ]);
+
+    expect(result[0].versionPrecio).toBe("4");
+  });
 });

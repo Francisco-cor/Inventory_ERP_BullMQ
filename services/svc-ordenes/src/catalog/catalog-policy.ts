@@ -92,9 +92,11 @@ export async function canonicalizarDesdeProyeccion(
     }
     // Optional optimistic check: the client can assert the price version it
     // priced against and receive a 409 instead of a silently stale snapshot.
-    if (linea.versionPrecio !== undefined && linea.versionPrecio !== product.versionPrecio) {
+    // BIGINT columns arrive as strings from node-postgres; normalize anyway.
+    const versionPrecio = Number(product.versionPrecio);
+    if (linea.versionPrecio !== undefined && linea.versionPrecio !== versionPrecio) {
       throw new CatalogProjectionMismatchError(
-        `La versión de precio del producto ${linea.productoId} cambió (esperada ${linea.versionPrecio}, actual ${product.versionPrecio})`
+        `La versión de precio del producto ${linea.productoId} cambió (esperada ${linea.versionPrecio}, actual ${versionPrecio})`
       );
     }
     return {
