@@ -7,11 +7,37 @@ import { readFileSync } from "node:fs";
  * Ver .env.example para documentación.
  */
 
+/**
+ * ISO-4217 validation without maintaining a currency table: Intl knows the
+ * full set and throws for unknown codes. Kept as a string so a deployment can
+ * use any valid currency, not a hardcoded subset.
+ */
+export function isIsoCurrency(value: string): boolean {
+  if (!/^[A-Z]{3}$/.test(value)) return false;
+  try {
+    new Intl.NumberFormat("en", { style: "currency", currency: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const CurrencySchema = z
+  .string()
+  .trim()
+  .length(3, "ERP_CURRENCY debe ser un código ISO-4217 de 3 letras")
+  .transform((value) => value.toUpperCase())
+  .refine(isIsoCurrency, "ERP_CURRENCY debe ser un código ISO-4217 válido")
+  .default("USD");
+
 const BaseEnvSchema = z
   .object({
     NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
     PORT: z.coerce.number().int().min(1).max(65535).default(3001),
     HOST: z.string().default("0.0.0.0"),
+    // Single-currency deployment: ISO-4217 code snapshotted on products/orders.
+    // Multi-currency conversion is intentionally out of scope.
+    ERP_CURRENCY: CurrencySchema,
     DATABASE_URL: z
       .string()
       .min(1, "DATABASE_URL is required")

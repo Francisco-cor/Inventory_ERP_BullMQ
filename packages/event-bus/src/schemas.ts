@@ -9,6 +9,7 @@ export const ProductoCreadoSchema = z.object({
     sku: z.string().min(1),
     nombre: z.string().min(1),
     precio: z.number().min(0),
+    moneda: z.string().length(3).optional(),
     unidad: z.string().optional(),
     descripcion: z.string().optional(),
     activo: z.boolean().optional(),
@@ -32,9 +33,11 @@ export const OrdenCreadaSchema = z.object({
         sku: z.string(),
         cantidad: z.number().int().min(1),
         precioUnitario: z.number().min(0),
+        unidad: z.string().optional(),
       })
     ),
     total: z.number(),
+    moneda: z.string().length(3).optional(),
     creadaEn: z.string(),
     actualizadaEn: z.string().optional(),
   }),
@@ -45,9 +48,21 @@ export const OrdenConfirmadaSchema = z.object({
   confirmadaEn: z.string(),
 });
 
+export const OrdenEnviadaSchema = z.object({
+  ordenId: z.string().uuid(),
+  enviadaEn: z.string(),
+});
+
+export const OrdenEntregadaSchema = z.object({
+  ordenId: z.string().uuid(),
+  entregadaEn: z.string(),
+});
+
 export const OrdenCanceladaSchema = z.object({
   ordenId: z.string().uuid(),
   motivo: z.string().optional(),
+  canceladaEn: z.string().optional(),
+  canceladaPor: z.string().optional(),
 });
 
 export const StockReservadoSchema = z.object({
@@ -60,6 +75,11 @@ export const StockInsuficienteSchema = z.object({
   sku: z.string(),
   disponible: z.number().int().min(0),
   requerido: z.number().int().min(1),
+});
+
+export const StockConsumidoSchema = z.object({
+  ordenId: z.string().uuid(),
+  items: z.array(z.object({ productoId: z.string().uuid(), cantidad: z.number().int().min(1) })),
 });
 
 export const StockLiberadoSchema = z.object({
@@ -81,6 +101,13 @@ export const StockAlertaSchema = z.object({
   tipo: z.string(),
 });
 
+export const StockAlertaResueltaSchema = z.object({
+  productoId: z.string().uuid(),
+  sku: z.string(),
+  disponible: z.number().int(),
+  umbral: z.number().int(),
+});
+
 export const SlaWarningSchema = z.object({
   ordenId: z.string().uuid(),
   creadaEn: z.string(),
@@ -93,12 +120,16 @@ export const eventSchemas: Record<string, z.ZodSchema> = {
   "producto.eliminado": ProductoEliminadoSchema,
   "orden.creada": OrdenCreadaSchema,
   "orden.confirmada": OrdenConfirmadaSchema,
+  "orden.enviada": OrdenEnviadaSchema,
+  "orden.entregada": OrdenEntregadaSchema,
   "orden.cancelada": OrdenCanceladaSchema,
   "stock.reservado": StockReservadoSchema,
+  "stock.consumido": StockConsumidoSchema,
   "stock.insuficiente": StockInsuficienteSchema,
   "stock.liberado": StockLiberadoSchema,
   "stock.ajustado": StockAjustadoSchema,
   "stock.alerta": StockAlertaSchema,
+  "stock.alerta.resuelta": StockAlertaResueltaSchema,
   "sla.warning": SlaWarningSchema,
 };
 

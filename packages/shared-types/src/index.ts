@@ -6,12 +6,16 @@ export type EventName =
   | "producto.eliminado"
   | "orden.creada"
   | "orden.confirmada"
+  | "orden.enviada"
+  | "orden.entregada"
   | "orden.cancelada"
   | "stock.reservado"
+  | "stock.consumido"
   | "stock.insuficiente"
   | "stock.liberado"
   | "stock.ajustado"
   | "stock.alerta"
+  | "stock.alerta.resuelta"
   | "sla.warning";
 
 export interface DomainEvent<T = unknown> {
@@ -34,6 +38,8 @@ export interface Producto {
   nombre: string;
   descripcion?: string;
   precio: number;
+  /** ISO-4217 code. Single-currency deployments snapshot it per row. */
+  moneda?: string;
   unidad: string;
   activo: boolean;
   creadoEn: string;
@@ -55,13 +61,17 @@ export interface ProductoEliminadoPayload {
 
 // ─── Orden ────────────────────────────────────────────────────────────────────
 
-export type EstadoOrden = "pendiente" | "confirmada" | "cancelada";
+export type EstadoOrden = "pendiente" | "confirmada" | "enviada" | "entregada" | "cancelada";
 
 export interface LineaOrden {
   productoId: string;
   sku: string;
   cantidad: number;
   precioUnitario: number;
+  /** Unit of measure snapshot (e.g. "unit", "kg"). */
+  unidad?: string;
+  subtotal?: number;
+  versionPrecio?: number;
 }
 
 export interface Orden {
@@ -69,8 +79,15 @@ export interface Orden {
   estado: EstadoOrden;
   lineas: LineaOrden[];
   total: number;
+  /** ISO-4217 code snapshot at creation time. */
+  moneda?: string;
   creadaEn: string;
   actualizadaEn: string;
+  enviadaEn?: string;
+  entregadaEn?: string;
+  canceladaEn?: string;
+  motivoCancelacion?: string;
+  canceladaPor?: string;
 }
 
 export interface OrdenCreadaPayload {
@@ -82,9 +99,21 @@ export interface OrdenConfirmadaPayload {
   confirmadaEn: string;
 }
 
+export interface OrdenEnviadaPayload {
+  ordenId: string;
+  enviadaEn: string;
+}
+
+export interface OrdenEntregadaPayload {
+  ordenId: string;
+  entregadaEn: string;
+}
+
 export interface OrdenCanceladaPayload {
   ordenId: string;
   motivo?: string;
+  canceladaEn?: string;
+  canceladaPor?: string;
 }
 
 // ─── Stock ────────────────────────────────────────────────────────────────────
@@ -108,6 +137,11 @@ export interface StockInsuficientePayload {
   sku: string;
   disponible: number;
   requerido: number;
+}
+
+export interface StockConsumidoPayload {
+  ordenId: string;
+  items: Array<{ productoId: string; cantidad: number }>;
 }
 
 export interface StockLiberadoPayload {
@@ -139,6 +173,13 @@ export interface AlertaOrdenPendiente {
   ordenId: string;
   creadaEn: string;
   segundosPendiente: number;
+}
+
+export interface StockAlertaResueltaPayload {
+  productoId: string;
+  sku: string;
+  disponible: number;
+  umbral: number;
 }
 
 export interface SlaWarningPayload {
