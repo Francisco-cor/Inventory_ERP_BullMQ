@@ -450,3 +450,111 @@ describe("ERP — Idempotency-Key", () => {
     await apiGet("/health/ready").expect(200);
   });
 });
+
+// ── Shipment lifecycle (reserved -> consumed -> delivered) ─────────────────────
+describe("ERP — shipment lifecycle", () => {
+  const SKU = `E2E-SHIP-${Date.now()}`;
+  const STOCK_INI = 20;
+  const CANTIDAD = 3;
+  let productoId: string;
+  let ordenId: string;
+  const idempotencyKey = `ship-${Date.now()}-${Math.random()}`;
+
+  test("1. setup product, stock and confirmed order", async () => {
+    const product = await api
+      .post("/api/v1/productos")
+      .set("X-Api-Key", API_KEY)
+      .send({ sku: SKU, nombre: "Shipment Lifecycle", precio: 12.5, unidad: "pza" })
+      .expect(201);
+    productoId = product.body.data.id;
+    expect(product.body.data.moneda).toBeDefined();
+
+    await poll(async () => {
+      const res = await apiGet(`/api/v1/stock/${productoId}`);
+      return res.status === 200 ? true : null;
+    });
+    await api
+      .post(`/api/v1/stock/${productoId}/ajustar`)
+      .set("X-Api-Key", API_KEY)
+      .send({ delta: STOCK_INI, motivo: "envío E2E" })
+      .expect(200);
+
+    const order = await api
+      .post("/api/v1/ordenes")
+      .set("X-Api-Key", API_KEY)
+      .send({
+        lineas: [{ productoId, sku: SKU, cantidad: CANTIDAD, precioUnitario: 12.5 }],
+      })
+      .expect(201);
+    ordenId = order.body.data.id;
+    expect(order.body.data).toHaveProperty("creadaEn");
+    expect(order.body.data.total).toBe(37.5);
+    expect(order.body.data.moneda).toBeDefined();
+
+    await waitForSseEvent(SSE_URL, sseEventWith("orden.confirmada", "ordenId", ordenId), 30_000);
+    const reserved = await poll(async () => {
+      const stock = await getStock(productoId);
+      return stock.disponible === STOCK_INI - CANTIDAD && stock.reservado === CANTIDAD
+        ? stock
+        : null;
+    });
+    expect(reserved.reservado).toBe(CANTIDAD);
+  });
+
+  test("2. ship consumes the reservation without changing disponible", async () => {
+    const shipped = await api
+      .post(`/api/v1/ordenes/${ordenId}/enviar`)
+      .set("X-Api-Key", API_KEY)
+      .set("Idempotency-Key", idempotencyKey)
+      .expect(200);
+    expect(shipped.body.data.estado).toBe("enviada");
+
+    const stock = await poll(async () => {
+      const current = await getStock(productoId);
+      return current.reservado === 0 && current.disponible === STOCK_INI - CANTIDAD
+        ? current
+        : null;
+    });
+    expect(stock.disponible).toBe(STOCK_INI - CANTIDAD);
+    expect(stock.reservado).toBe(0);
+
+    const consumed = await findEvent(
+      "stock.consumido",
+      (payload) => payloadOrdenId(payload) === ordenId
+    );
+    expect(consumed).toBeDefined();
+  });
+
+  test("3. replaying the ship key is idempotent", async () => {
+    const replay = await api
+      .post(`/api/v1/ordenes/${ordenId}/enviar`)
+      .set("X-Api-Key", API_KEY)
+      .set("Idempotency-Key", idempotencyKey)
+      .expect(200);
+    expect(replay.body.data.estado).toBe("enviada");
+    const stock = await getStock(productoId);
+    expect(stock.reservado).toBe(0);
+  });
+
+  test("4. delivery is the terminal state and is recorded", async () => {
+    const delivered = await api
+      .post(`/api/v1/ordenes/${ordenId}/entregar`)
+      .set("X-Api-Key", API_KEY)
+      .expect(200);
+    expect(delivered.body.data.estado).toBe("entregada");
+
+    const event = await findEvent(
+      "orden.entregada",
+      (payload) => payloadOrdenId(payload) === ordenId
+    );
+    expect(event).toBeDefined();
+  });
+
+  test("5. a shipped order cannot be cancelled", async () => {
+    await api
+      .post(`/api/v1/ordenes/${ordenId}/cancelar`)
+      .set("X-Api-Key", API_KEY)
+      .send({ motivo: "ya enviada" })
+      .expect(409);
+  });
+});
