@@ -33,7 +33,7 @@ export const ProductoCreadoSchema = z.object({
 
 export const ProductoActualizadoSchema = z.object({
   productoId: z.string().uuid(),
-  cambios: z.record(z.unknown()),
+  cambios: z.record(z.string(), z.unknown()),
   // Producer-side timestamp of the row that produced the event. It orders
   // out-of-order deliveries; when absent (older producers) the event
   // timestamp is used instead.
