@@ -17,9 +17,9 @@ export function StockLevelChart({ alerts }: { alerts: StockAlertItem[] }) {
   const { t } = useI18n();
   const data = alerts.slice(0, 10).map((a) => ({
     sku: a.sku.slice(0, 10),
-    disponible: a.disponible,
+    disponible: a.nivelActual,
     umbral: a.umbral,
-    low: a.disponible <= a.umbral,
+    low: a.nivelActual <= a.umbral,
   }));
 
   if (data.length === 0) {

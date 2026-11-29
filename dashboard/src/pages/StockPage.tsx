@@ -30,8 +30,8 @@ export function StockPage() {
                 alerts.map((a) => (
                   <div key={a.id} className="flex justify-between border-b py-2 text-sm">
                     <span className="font-mono text-xs">{a.sku}</span>
-                    <span className={a.disponible <= a.umbral ? "text-red-400" : "text-green-400"}>
-                      {a.disponible} / {a.umbral}
+                    <span className={a.nivelActual <= a.umbral ? "text-red-400" : "text-green-400"}>
+                      {a.nivelActual} / {a.umbral}
                     </span>
                     <span className="text-xs text-muted-foreground">
                       {a.resuelta ? t("stock.resolved") : t("stock.active")} ·{" "}

@@ -58,8 +58,8 @@ export interface Product {
   moneda?: string;
   unidad: string;
   activo: boolean;
-  creado_en?: string;
-  actualizado_en?: string;
+  creadoEn: string;
+  actualizadoEn: string;
 }
 
 export type OrderAction = "enviar" | "entregar" | "cancelar";

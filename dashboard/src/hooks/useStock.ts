@@ -5,10 +5,12 @@ export interface StockAlertItem {
   id: string;
   productoId: string;
   sku: string;
-  disponible: number;
+  nivelActual: number;
   umbral: number;
+  tipo: "stock_bajo" | "stock_agotado";
   resuelta: boolean;
   creadaEn: string;
+  resueltaEn?: string;
 }
 
 async function fetchStockAlerts(apiBase: string): Promise<StockAlertItem[]> {
@@ -46,7 +48,7 @@ export function useStockLevels(apiBase: string) {
       return alerts.map((a) => ({
         productoId: a.productoId,
         sku: a.sku,
-        disponible: a.disponible,
+        disponible: a.nivelActual,
         reservado: 0,
         umbral: a.umbral,
       }));

@@ -57,7 +57,7 @@ export function StockAlerts({ apiBase }: Props) {
                 <div className="flex justify-between">
                   <span className="text-sm font-bold text-amber-400">{a.sku}</span>
                   <span className="text-xs text-foreground">
-                    {t("stockAlerts.units", { available: a.disponible, threshold: a.umbral })}
+                    {t("stockAlerts.units", { available: a.nivelActual, threshold: a.umbral })}
                   </span>
                 </div>
                 <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
@@ -68,8 +68,8 @@ export function StockAlerts({ apiBase }: Props) {
                   <div
                     className="h-full rounded-full transition-all"
                     style={{
-                      width: `${Math.min(100, (a.disponible / a.umbral) * 100)}%`,
-                      background: a.disponible === 0 ? "#f85149" : "#ffa657",
+                      width: `${Math.min(100, (a.nivelActual / a.umbral) * 100)}%`,
+                      background: a.nivelActual === 0 ? "#f85149" : "#ffa657",
                     }}
                   />
                 </div>
