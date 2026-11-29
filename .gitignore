@@ -20,3 +20,5 @@ openapi/
 
 # Certificados locales de desarrollo (nunca se versionan)
 nginx/certs/
+# Certificados reales montados por docker-compose.prod.yml
+/certs/

@@ -8,8 +8,14 @@ receivers:
 
 processors:
   batch:
+  # service.name lo fija cada servicio con initTracing(serviceName) en el
+  # Resource del SDK. El collector NO debe reescribirlo (un antiguo
+  # `attributes.upsert` lo convertía en "unknown" y rompía los filtros de
+  # Tempo/Grafana por servicio). `override: false` lo deja explícito: el
+  # detector solo añade atributos que falten, nunca pisa los del span.
   resourcedetection:
     detectors: [env, system]
+    override: false
     system:
       hostname_sources: [os]
 

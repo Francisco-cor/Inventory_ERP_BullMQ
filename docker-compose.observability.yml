@@ -27,7 +27,6 @@ services:
   # ── Prometheus ───────────────────────────────────────────────────────────
   prometheus:
     image: prom/prometheus:v2.50.0
-    container_name: prometheus
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -62,7 +61,6 @@ services:
   # Receiver "local": las alertas se ven en la UI/API, sin integraciones externas.
   alertmanager:
     image: prom/alertmanager:v0.27.0
-    container_name: alertmanager
     command:
       - --config.file=/etc/alertmanager/alertmanager.yml
       - --storage.path=/alertmanager
@@ -88,7 +86,6 @@ services:
   # ── Grafana ──────────────────────────────────────────────────────────────
   grafana:
     image: grafana/grafana:10.4.0
-    container_name: grafana
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Define GRAFANA_ADMIN_PASSWORD (no uses admin/admin)}
@@ -124,7 +121,6 @@ services:
   # ── Loki (logs) ──────────────────────────────────────────────────────────
   loki:
     image: grafana/loki:2.9.8
-    container_name: loki
     command: -config.file=/etc/loki/local-config.yaml
     volumes:
       - ./observability/loki/loki.yml:/etc/loki/local-config.yaml:ro
@@ -150,7 +146,6 @@ services:
   # puertos al host para evitar duplicados.
   tempo:
     image: grafana/tempo:2.4.0
-    container_name: tempo
     command: ["-config.file=/etc/tempo.yaml"]
     volumes:
       - ./observability/tempo/tempo.yml:/etc/tempo.yaml:ro
@@ -168,7 +163,6 @@ services:
   # ── OTEL Collector ───────────────────────────────────────────────────────
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.100.0
-    container_name: otel-collector
     command: ["--config=/etc/otel-collector.yml"]
     volumes:
       - ./observability/otel-collector/otel-collector.yml:/etc/otel-collector.yml:ro

@@ -47,6 +47,13 @@ COPY package.json ./
 WORKDIR /app/services/svc-auth
 EXPOSE 3005
 
+# svc-auth only exposes /health (no DB/Redis); use it as liveness.
+# Readiness for auth is the cookie/CSRF flow, covered by its unit tests.
+# Compose overrides this check; the image default keeps the container useful
+# outside Compose.
+HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=5 \
+  CMD wget -q -O /dev/null http://127.0.0.1:3005/health || exit 1
+
 USER node
 ENTRYPOINT ["dumb-init", "--"]
 CMD ["node", "dist/index.js"]

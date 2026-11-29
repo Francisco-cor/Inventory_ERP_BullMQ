@@ -1,0 +1,95 @@
+# ─── Production overlay ───────────────────────────────────────────────────────
+# This file is an override, not a standalone stack. Apply it on top of the base
+# file and the external-secrets overlay, in this order:
+#
+#   docker compose \
+#     -f docker-compose.yml \
+#     -f docker-compose.prod.yml \
+#     -f docker-compose.external-secrets.yml \
+#     up -d
+#
+# What it changes:
+#   - certgen is excluded from the default profile (it is demo-only). nginx
+#     mounts real certificates from ${ERP_TLS_CERTS_DIR:-./certs}
+#     (server.crt + server.key) instead of the generated nginx-certs volume.
+#   - Postgres and Redis stop publishing ports on the host; only nginx (80/443)
+#     remains reachable from outside the Docker network.
+#   - Literal demo passwords and DATABASE_URLs are unset. The external-secrets
+#     overlay injects POSTGRES_PASSWORD_FILE / DATABASE_URL_FILE; without it the
+#     services fail fast at startup instead of silently using `*_pass`.
+#   - nginx no longer waits for certgen and depends only on the five services.
+#
+# Requires Compose >= 2.24 for the `!override` merge tags.
+# The operator guide lives in docs/deployment.md (owned by W2); this comment is
+# the source of truth for the Compose sequence.
+#
+# Never run this file alone (`-f docker-compose.prod.yml`): it only contains
+# overrides and needs docker-compose.yml. Do not enable the "dev" profile in
+# production; it would start certgen and overwrite the real certificates.
+
+services:
+  certgen:
+    profiles: ["dev"]
+
+  postgres-productos:
+    ports: !override []
+    environment:
+      POSTGRES_PASSWORD: null
+
+  postgres-ordenes:
+    ports: !override []
+    environment:
+      POSTGRES_PASSWORD: null
+
+  postgres-stock:
+    ports: !override []
+    environment:
+      POSTGRES_PASSWORD: null
+
+  postgres-obs:
+    ports: !override []
+    environment:
+      POSTGRES_PASSWORD: null
+
+  redis:
+    ports: !override []
+    environment:
+      REDIS_PASSWORD: null
+
+  svc-productos:
+    environment:
+      DATABASE_URL: null
+      ERP_CURRENCY: ${ERP_CURRENCY:-USD}
+
+  svc-ordenes:
+    environment:
+      DATABASE_URL: null
+      ERP_CURRENCY: ${ERP_CURRENCY:-USD}
+
+  svc-stock:
+    environment:
+      DATABASE_URL: null
+      ERP_CURRENCY: ${ERP_CURRENCY:-USD}
+
+  svc-obs:
+    environment:
+      DATABASE_URL: null
+      ERP_CURRENCY: ${ERP_CURRENCY:-USD}
+
+  nginx:
+    depends_on: !override
+      svc-productos:
+        condition: service_healthy
+      svc-ordenes:
+        condition: service_healthy
+      svc-stock:
+        condition: service_healthy
+      svc-obs:
+        condition: service_healthy
+      svc-auth:
+        condition: service_healthy
+      dashboard:
+        condition: service_healthy
+    volumes: !override
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${ERP_TLS_CERTS_DIR:-./certs}:/etc/nginx/certs:ro

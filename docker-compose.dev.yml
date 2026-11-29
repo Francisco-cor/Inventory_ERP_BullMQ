@@ -37,14 +37,14 @@ services:
       && npm run dev --workspace=@erp/svc-productos"
     environment:
       NODE_ENV: development
-      PORT: 3001
+      PORT: ${PORT_PRODUCTOS:-3001}
       DATABASE_URL: postgres://productos_user:productos_pass@postgres-productos:5432/productos_db
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
       JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-0123456789abcdef0123456789}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key-0123456789abcdef}
-      OUTBOX_LEASE_MS: "30000"
-      LOG_LEVEL: debug
+      OUTBOX_LEASE_MS: ${OUTBOX_LEASE_MS:-30000}
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
       CHOKIDAR_USEPOLLING: "true"
       CHOKIDAR_INTERVAL: "300"
     ports:
@@ -115,16 +115,16 @@ services:
       && npm run dev --workspace=@erp/svc-ordenes"
     environment:
       NODE_ENV: development
-      PORT: 3002
+      PORT: ${PORT_ORDENES:-3002}
       DATABASE_URL: postgres://ordenes_user:ordenes_pass@postgres-ordenes:5432/ordenes_db
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
       JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-0123456789abcdef0123456789}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key-0123456789abcdef}
-      PRODUCTOS_SERVICE_URL: http://svc-productos:3001
-      CATALOG_REQUEST_TIMEOUT_MS: "1500"
-      OUTBOX_LEASE_MS: "30000"
-      LOG_LEVEL: debug
+      PRODUCTOS_SERVICE_URL: ${PRODUCTOS_SERVICE_URL:-http://svc-productos:3001}
+      CATALOG_REQUEST_TIMEOUT_MS: ${CATALOG_REQUEST_TIMEOUT_MS:-1500}
+      OUTBOX_LEASE_MS: ${OUTBOX_LEASE_MS:-30000}
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
       CHOKIDAR_USEPOLLING: "true"
     ports:
       - "3002:3002"
@@ -192,15 +192,15 @@ services:
       && npm run dev --workspace=@erp/svc-stock"
     environment:
       NODE_ENV: development
-      PORT: 3003
+      PORT: ${PORT_STOCK:-3003}
       DATABASE_URL: postgres://stock_user:stock_pass@postgres-stock:5432/stock_db
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
       JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-0123456789abcdef0123456789}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key-0123456789abcdef}
-      OUTBOX_LEASE_MS: "30000"
-      LOG_LEVEL: debug
-      STOCK_ALERTA_UMBRAL: 10
+      OUTBOX_LEASE_MS: ${OUTBOX_LEASE_MS:-30000}
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      STOCK_ALERTA_UMBRAL: ${STOCK_ALERTA_UMBRAL:-10}
       CHOKIDAR_USEPOLLING: "true"
     ports:
       - "3003:3003"
@@ -268,18 +268,18 @@ services:
       && npm run dev --workspace=@erp/svc-obs"
     environment:
       NODE_ENV: development
-      PORT: 3004
+      PORT: ${PORT_OBS:-3004}
       DATABASE_URL: postgres://obs_user:obs_pass@postgres-obs:5432/obs_db
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
       JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-0123456789abcdef0123456789}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key-0123456789abcdef}
-      OUTBOX_LEASE_MS: "30000"
-      LOG_LEVEL: debug
-      SLA_THRESHOLD_SECONDS: 60
-      SLA_CHECK_INTERVAL_MS: 30000
-      SLA_LOCK_TTL_MS: 120000
-      SSE_MAX_CLIENTS: 100
+      OUTBOX_LEASE_MS: ${OUTBOX_LEASE_MS:-30000}
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      SLA_THRESHOLD_SECONDS: ${SLA_THRESHOLD_SECONDS:-60}
+      SLA_CHECK_INTERVAL_MS: ${SLA_CHECK_INTERVAL_MS:-30000}
+      SLA_LOCK_TTL_MS: ${SLA_LOCK_TTL_MS:-120000}
+      SSE_MAX_CLIENTS: ${SSE_MAX_CLIENTS:-100}
       CHOKIDAR_USEPOLLING: "true"
     ports:
       - "3004:3004"
@@ -335,12 +335,12 @@ services:
       && npm run dev --workspace=@erp/svc-auth"
     environment:
       NODE_ENV: development
-      PORT: 3005
+      PORT: ${PORT_AUTH:-3005}
       JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-0123456789abcdef0123456789}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key-0123456789abcdef}
       AUTH_USERS: ${AUTH_USERS:-}
-      SESSION_COOKIE_SECURE: "false"
-      LOG_LEVEL: debug
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
       CHOKIDAR_USEPOLLING: "true"
     ports:
       - "3005:3005"

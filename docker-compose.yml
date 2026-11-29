@@ -36,7 +36,6 @@ services:
   certgen:
     build:
       context: ./nginx/certgen
-    container_name: certgen
     restart: "no"
     volumes:
       - nginx-certs:/certs
@@ -46,7 +45,6 @@ services:
   # ── postgres-productos ──────────────────────────────────────────────────────
   postgres-productos:
     image: postgres:16-alpine
-    container_name: postgres-productos
     restart: unless-stopped
     environment:
       POSTGRES_DB: productos_db
@@ -73,7 +71,6 @@ services:
   # ── postgres-ordenes ────────────────────────────────────────────────────────
   postgres-ordenes:
     image: postgres:16-alpine
-    container_name: postgres-ordenes
     restart: unless-stopped
     environment:
       POSTGRES_DB: ordenes_db
@@ -100,7 +97,6 @@ services:
   # ── postgres-stock ──────────────────────────────────────────────────────────
   postgres-stock:
     image: postgres:16-alpine
-    container_name: postgres-stock
     restart: unless-stopped
     environment:
       POSTGRES_DB: stock_db
@@ -127,7 +123,6 @@ services:
   # ── redis ───────────────────────────────────────────────────────────────────
   redis:
     image: redis:7-alpine
-    container_name: redis
     restart: unless-stopped
     command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
     volumes:
@@ -152,22 +147,32 @@ services:
     build:
       context: .
       dockerfile: services/svc-productos/Dockerfile
-    container_name: svc-productos
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      PORT: 3001
+      PORT: ${PORT_PRODUCTOS:-3001}
+      HOST: ${HOST:-0.0.0.0}
       DATABASE_URL: postgres://productos_user:productos_pass@postgres-productos:5432/productos_db
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-}
       API_KEYS: ${API_KEYS:-}
       JWT_SECRET: ${JWT_SECRET:-}
+      CORS_ORIGIN: ${CORS_ORIGIN:-}
+      ERP_CURRENCY: ${ERP_CURRENCY:-USD}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-5000}
+      DB_IDLE_TX_TIMEOUT_MS: ${DB_IDLE_TX_TIMEOUT_MS:-30000}
+      DB_QUERY_TIMEOUT_MS: ${DB_QUERY_TIMEOUT_MS:-5000}
+      RETENTION_DAYS: ${RETENTION_DAYS:-90}
+      EVENT_BUS_SERVICES: ${EVENT_BUS_SERVICES:-svc-ordenes,svc-stock,svc-obs}
+      OUTBOX_POLL_INTERVAL_MS: ${OUTBOX_POLL_INTERVAL_MS:-500}
       OUTBOX_LEASE_MS: ${OUTBOX_LEASE_MS:-30000}
       OUTBOX_MAX_ATTEMPTS: ${OUTBOX_MAX_ATTEMPTS:-20}
-      LOG_LEVEL: info
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318/v1/traces
-      OTEL_ENABLED: "false"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318/v1/traces}
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_DIAG: ${OTEL_DIAG:-0}
     depends_on:
       postgres-productos:
         condition: service_healthy
@@ -204,24 +209,34 @@ services:
     build:
       context: .
       dockerfile: services/svc-ordenes/Dockerfile
-    container_name: svc-ordenes
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      PORT: 3002
+      PORT: ${PORT_ORDENES:-3002}
+      HOST: ${HOST:-0.0.0.0}
       DATABASE_URL: postgres://ordenes_user:ordenes_pass@postgres-ordenes:5432/ordenes_db
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-}
       API_KEYS: ${API_KEYS:-}
       JWT_SECRET: ${JWT_SECRET:-}
-      PRODUCTOS_SERVICE_URL: http://svc-productos:3001
-      CATALOG_REQUEST_TIMEOUT_MS: 1500
+      CORS_ORIGIN: ${CORS_ORIGIN:-}
+      ERP_CURRENCY: ${ERP_CURRENCY:-USD}
+      PRODUCTOS_SERVICE_URL: ${PRODUCTOS_SERVICE_URL:-http://svc-productos:3001}
+      CATALOG_REQUEST_TIMEOUT_MS: ${CATALOG_REQUEST_TIMEOUT_MS:-1500}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-5000}
+      DB_IDLE_TX_TIMEOUT_MS: ${DB_IDLE_TX_TIMEOUT_MS:-30000}
+      DB_QUERY_TIMEOUT_MS: ${DB_QUERY_TIMEOUT_MS:-5000}
+      RETENTION_DAYS: ${RETENTION_DAYS:-90}
+      EVENT_BUS_SERVICES: ${EVENT_BUS_SERVICES:-svc-ordenes,svc-stock,svc-obs}
+      OUTBOX_POLL_INTERVAL_MS: ${OUTBOX_POLL_INTERVAL_MS:-500}
       OUTBOX_LEASE_MS: ${OUTBOX_LEASE_MS:-30000}
       OUTBOX_MAX_ATTEMPTS: ${OUTBOX_MAX_ATTEMPTS:-20}
-      LOG_LEVEL: info
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318/v1/traces
-      OTEL_ENABLED: "false"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318/v1/traces}
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_DIAG: ${OTEL_DIAG:-0}
     depends_on:
       postgres-ordenes:
         condition: service_healthy
@@ -258,23 +273,33 @@ services:
     build:
       context: .
       dockerfile: services/svc-stock/Dockerfile
-    container_name: svc-stock
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      PORT: 3003
+      PORT: ${PORT_STOCK:-3003}
+      HOST: ${HOST:-0.0.0.0}
       DATABASE_URL: postgres://stock_user:stock_pass@postgres-stock:5432/stock_db
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-}
       API_KEYS: ${API_KEYS:-}
       JWT_SECRET: ${JWT_SECRET:-}
+      CORS_ORIGIN: ${CORS_ORIGIN:-}
+      ERP_CURRENCY: ${ERP_CURRENCY:-USD}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-5000}
+      DB_IDLE_TX_TIMEOUT_MS: ${DB_IDLE_TX_TIMEOUT_MS:-30000}
+      DB_QUERY_TIMEOUT_MS: ${DB_QUERY_TIMEOUT_MS:-5000}
+      RETENTION_DAYS: ${RETENTION_DAYS:-90}
+      EVENT_BUS_SERVICES: ${EVENT_BUS_SERVICES:-svc-ordenes,svc-stock,svc-obs}
+      OUTBOX_POLL_INTERVAL_MS: ${OUTBOX_POLL_INTERVAL_MS:-500}
       OUTBOX_LEASE_MS: ${OUTBOX_LEASE_MS:-30000}
       OUTBOX_MAX_ATTEMPTS: ${OUTBOX_MAX_ATTEMPTS:-20}
-      LOG_LEVEL: info
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318/v1/traces
-      OTEL_ENABLED: "false"
-      STOCK_ALERTA_UMBRAL: 10
+      STOCK_ALERTA_UMBRAL: ${STOCK_ALERTA_UMBRAL:-10}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318/v1/traces}
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_DIAG: ${OTEL_DIAG:-0}
     depends_on:
       postgres-stock:
         condition: service_healthy
@@ -309,7 +334,6 @@ services:
   # ── postgres-obs ────────────────────────────────────────────────────────────
   postgres-obs:
     image: postgres:16-alpine
-    container_name: postgres-obs
     restart: unless-stopped
     environment:
       POSTGRES_DB: obs_db
@@ -341,24 +365,35 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      PORT: 3004
+      PORT: ${PORT_OBS:-3004}
+      HOST: ${HOST:-0.0.0.0}
       DATABASE_URL: postgres://obs_user:obs_pass@postgres-obs:5432/obs_db
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-}
       API_KEYS: ${API_KEYS:-}
       JWT_SECRET: ${JWT_SECRET:-}
+      CORS_ORIGIN: ${CORS_ORIGIN:-}
+      ERP_CURRENCY: ${ERP_CURRENCY:-USD}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-5000}
+      DB_IDLE_TX_TIMEOUT_MS: ${DB_IDLE_TX_TIMEOUT_MS:-30000}
+      DB_QUERY_TIMEOUT_MS: ${DB_QUERY_TIMEOUT_MS:-5000}
+      RETENTION_DAYS: ${RETENTION_DAYS:-90}
+      EVENT_BUS_SERVICES: ${EVENT_BUS_SERVICES:-svc-ordenes,svc-stock,svc-obs}
+      OUTBOX_POLL_INTERVAL_MS: ${OUTBOX_POLL_INTERVAL_MS:-500}
       OUTBOX_LEASE_MS: ${OUTBOX_LEASE_MS:-30000}
       OUTBOX_MAX_ATTEMPTS: ${OUTBOX_MAX_ATTEMPTS:-20}
-      LOG_LEVEL: info
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318/v1/traces
-      OTEL_ENABLED: "false"
-      SLA_THRESHOLD_SECONDS: 60
-      SLA_CHECK_INTERVAL_MS: 30000
-      SLA_LOCK_TTL_MS: 120000
-      SSE_ADAPTER: redis
-      SSE_MAX_CLIENTS: 100
-      HEALTH_AGGREGATE_TIMEOUT_MS: 2000
+      SLA_THRESHOLD_SECONDS: ${SLA_THRESHOLD_SECONDS:-60}
+      SLA_CHECK_INTERVAL_MS: ${SLA_CHECK_INTERVAL_MS:-30000}
+      SLA_LOCK_TTL_MS: ${SLA_LOCK_TTL_MS:-120000}
+      SSE_ADAPTER: ${SSE_ADAPTER:-redis}
+      SSE_MAX_CLIENTS: ${SSE_MAX_CLIENTS:-100}
+      HEALTH_AGGREGATE_TIMEOUT_MS: ${HEALTH_AGGREGATE_TIMEOUT_MS:-2000}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318/v1/traces}
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_DIAG: ${OTEL_DIAG:-0}
     depends_on:
       postgres-obs:
         condition: service_healthy
@@ -395,18 +430,18 @@ services:
     build:
       context: .
       dockerfile: services/svc-auth/Dockerfile
-    container_name: svc-auth
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      PORT: 3005
+      PORT: ${PORT_AUTH:-3005}
+      HOST: ${HOST:-0.0.0.0}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-}
       API_KEYS: ${API_KEYS:-}
       JWT_SECRET: ${JWT_SECRET:-}
       AUTH_USERS: ${AUTH_USERS:-}
       SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-28800}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
-      LOG_LEVEL: info
+      LOG_LEVEL: ${LOG_LEVEL:-info}
     networks:
       - erp-internal
     logging: *default-logging
@@ -435,7 +470,6 @@ services:
     build:
       context: .
       dockerfile: dashboard/Dockerfile
-    container_name: dashboard
     restart: unless-stopped
     # Ya no se publica en el host: se accede por nginx en https://localhost/.
     expose:
@@ -456,7 +490,6 @@ services:
   # ── nginx (reverse proxy) ───────────────────────────────────────────────────
   nginx:
     image: nginx:1.27-alpine
-    container_name: nginx
     restart: unless-stopped
     ports:
       - "80:80"
