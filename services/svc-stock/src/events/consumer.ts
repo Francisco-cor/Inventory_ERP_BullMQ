@@ -12,6 +12,7 @@ import { pool, rollbackTransaction } from "../db/pool.js";
 import { publishEvent } from "./publisher.js";
 import { eventBus } from "./bus.js";
 import { evaluarReserva, tipoAlertaStock } from "../domain/stock-policy.js";
+import { listarReservasActivas, marcarReservasLiberadas } from "./reserva-queries.js";
 
 const log = createLogger({ service: "svc-stock" });
 
@@ -326,12 +327,7 @@ async function onOrdenCancelada(event: DomainEvent<OrdenCanceladaPayload>): Prom
       [ordenId]
     );
 
-    const { rows: reservas } = await client.query(
-      `SELECT producto_id, cantidad FROM reservas
-       WHERE orden_id = $1 AND estado = 'activa'
-       ORDER BY producto_id`,
-      [ordenId]
-    );
+    const reservas = await listarReservasActivas(client, ordenId);
 
     for (const reserva of reservas) {
       const { rows: stockActualizado } = await client.query(
@@ -361,10 +357,7 @@ async function onOrdenCancelada(event: DomainEvent<OrdenCanceladaPayload>): Prom
       );
     }
 
-    await client.query(
-      "UPDATE reservas SET estado = 'liberada', liberada_en = NOW() WHERE orden_id = $1",
-      [ordenId]
-    );
+    await marcarReservasLiberadas(client, ordenId);
 
     if (reservas.length > 0) {
       await publishEvent(
