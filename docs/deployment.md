@@ -181,6 +181,21 @@ still a single-host topology: PostgreSQL and Redis are containers on the same ho
 separate migration job. For a multi-host or managed-database deployment, use the
 [orchestrator requirements](#orchestrator-requirements).
 
+## Security headers and connection limits
+
+One component owns each policy, so a proxied response never carries contradictory duplicates:
+
+- The edge nginx sends the framing policy for the whole origin: a single `X-Frame-Options: DENY`
+  and a single `Content-Security-Policy` with `frame-ancestors 'none'`. The dashboard container no
+  longer emits either header; if you point `VITE_API_BASE` at another origin, add it to the edge
+  CSP `connect-src`.
+- The dashboard origin sets `Cache-Control: public, max-age=31536000, immutable` for the hashed
+  `/assets/` files, `no-cache` for `index.html` and the SPA fallback, and 404 (not the SPA shell)
+  for a missing asset. The edge passes these headers through.
+- `/api/v1/obs/events/stream` allows at most 5 concurrent SSE connections per IP
+  (`limit_conn sse 5`) plus the API rate limit with a short burst for reconnects. Excess
+  connections receive 429 instead of exhausting the nginx worker.
+
 ## Observability stack
 
 ```bash

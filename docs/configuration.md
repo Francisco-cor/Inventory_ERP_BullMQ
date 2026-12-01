@@ -236,7 +236,8 @@ variables from `dashboard/.env` (or the shell) when it builds, and bakes them in
 
 `VITE_API_BASE` is the API origin. The default is empty, which means same-origin: nginx serves the
 SPA and proxies `/api/*` to the services. Set it only when the API is on a different origin; in
-that case add the origin to the dashboard CSP `connect-src` and to `CORS_ORIGIN` of the services.
+that case add the origin to the edge CSP `connect-src` (`nginx/nginx.conf`) and to `CORS_ORIGIN`
+of the services.
 The old `vite.config.ts` `define` read `process.env`, which ignored `dashboard/.env`; it was
 removed in this iteration.
 
