@@ -61,7 +61,7 @@ services:
   # ── Alertmanager ─────────────────────────────────────────────────────────
   # Receiver "local": las alertas se ven en la UI/API, sin integraciones externas.
   alertmanager:
-    image: prom/alertmanager:v0.27.0
+    image: prom/alertmanager:v0.35.1
     command:
       - --config.file=/etc/alertmanager/alertmanager.yml
       - --storage.path=/alertmanager
@@ -147,7 +147,7 @@ services:
   # (montado en solo lectura) y los envía a Loki con etiqueta `service`.
   # Sin este servicio, Loki está provisionado pero nunca recibe líneas.
   alloy:
-    image: grafana/alloy:v1.5.1
+    image: grafana/alloy:v1.22.0
     command:
       - run
       - /etc/alloy/config.alloy
@@ -191,7 +191,7 @@ services:
 
   # ── OTEL Collector ───────────────────────────────────────────────────────
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.100.0
+    image: otel/opentelemetry-collector-contrib:0.166.0
     command: ["--config=/etc/otel-collector.yml"]
     volumes:
       - ./observability/otel-collector/otel-collector.yml:/etc/otel-collector.yml:ro
