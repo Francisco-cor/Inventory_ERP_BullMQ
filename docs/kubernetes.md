@@ -61,15 +61,22 @@ docker buildx build --platform linux/amd64 --push \
   -t "$REGISTRY/dashboard:1.0.0" -f dashboard/Dockerfile .
 ```
 
-The base references `inventory-erp/<image>:0.1.0` placeholders. Override them in the overlay
-(`images:`) and pin digests before deploying:
+The base references `ghcr.io/example/inventory-erp/<image>:1.0.0` placeholders. The release
+workflow publishes `ghcr.io/<owner>/<repository>/<image>:<version>`, with the repository name
+lowercased (for example `ghcr.io/francisco-cor/inventory_erp_bullmq/svc-productos`). Replace
+`example` and `inventory-erp` in the `prod` overlay (and in the base if you apply it directly),
+then pin digests before deploying:
 
 ```yaml
 images:
-  - name: inventory-erp/svc-ordenes
-    newName: ghcr.io/example/inventory-erp/svc-ordenes
+  - name: ghcr.io/example/inventory-erp/svc-ordenes
+    newName: ghcr.io/<owner>/<repository>/svc-ordenes
     digest: sha256:...
 ```
+
+`deploy/k8s/overlays/prod/kustomization.yaml` already overrides all six images with the same
+placeholder and tag, so the base and the overlay cannot drift. `kubectl kustomize` and
+`kubeconform -strict` run in the CI `k8s` job.
 
 ## Create the secrets
 
