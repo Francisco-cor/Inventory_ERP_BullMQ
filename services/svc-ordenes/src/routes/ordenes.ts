@@ -13,6 +13,8 @@ import {
   CatalogProjectionStaleError,
   CatalogUnknownProductError,
 } from "../catalog/catalog-policy.js";
+import { resolveCurrency } from "../catalog/currency.js";
+import { config } from "../config.js";
 import { toEventTimestamp } from "../domain/orden-event.js";
 import {
   mapOrden,
@@ -106,18 +108,6 @@ function mergeDuplicateLines(lineas: CanonicalLine[]): CanonicalLine[] {
     byProduct.set(linea.productoId, { ...previous, cantidad });
   }
   return [...byProduct.values()];
-}
-
-function resolveCurrency(lineas: CanonicalLine[]): string {
-  const currencies = new Set(
-    lineas.map((linea) => linea.moneda).filter((value): value is string => Boolean(value))
-  );
-  if (currencies.size > 1) {
-    throw new CatalogProjectionMismatchError(
-      "Las líneas usan monedas distintas; una orden debe tener una sola moneda"
-    );
-  }
-  return [...currencies][0] ?? "USD";
 }
 
 interface TransitionOptions {
@@ -421,7 +411,10 @@ export async function ordenesRoutes(app: FastifyInstance) {
       let moneda: string;
       let totalDecimal: string;
       try {
-        moneda = resolveCurrency(lineas);
+        moneda = resolveCurrency(
+          lineas.map((linea) => linea.moneda),
+          config.ERP_CURRENCY
+        );
         for (const linea of lineas) {
           assertWithinMoneyBounds(
             lineSubtotalCents(linea.precioUnitario, linea.cantidad),

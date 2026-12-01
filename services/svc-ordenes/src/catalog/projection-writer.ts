@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import { config } from "../config.js";
 
 export interface ProductoProjectionSnapshot {
   id: string;
@@ -14,6 +15,7 @@ export interface ProductoProjectionChanges {
   precio?: number | null;
   activo?: boolean | null;
   unidad?: string | null;
+  moneda?: string | null;
 }
 
 /**
@@ -48,7 +50,7 @@ export async function applyProductoCreado(
       producto.id,
       producto.sku,
       producto.precio,
-      producto.moneda ?? "USD",
+      producto.moneda ?? config.ERP_CURRENCY,
       producto.unidad ?? "unidad",
       producto.activo,
       eventId,
@@ -78,9 +80,10 @@ export async function applyProductoActualizado(
          precio = COALESCE($3, precio),
          activo = COALESCE($4, activo),
          unidad = COALESCE($5, unidad),
+         moneda = COALESCE($6, moneda),
          version_precio = version_precio +
            CASE WHEN $3 IS NOT NULL AND precio IS DISTINCT FROM $3 THEN 1 ELSE 0 END,
-         source_event_id = $6, source_updated_at = $7, synced_at = NOW()
+         source_event_id = $7, source_updated_at = $8, synced_at = NOW()
      WHERE producto_id = $1`,
     [
       productoId,
@@ -88,6 +91,7 @@ export async function applyProductoActualizado(
       cambios.precio ?? null,
       cambios.activo ?? null,
       cambios.unidad ?? null,
+      cambios.moneda ?? null,
       eventId,
       sourceUpdatedAt,
     ]

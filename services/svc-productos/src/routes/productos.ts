@@ -264,7 +264,12 @@ export async function productosRoutes(app: FastifyInstance) {
 
         await publishEvent(
           "producto.actualizado",
-          toProductoActualizadoEvent(id, cambios, rows[0].actualizado_en),
+          toProductoActualizadoEvent(
+            id,
+            cambios,
+            (rows[0] as ProductoDbRow).actualizado_en,
+            (rows[0] as ProductoDbRow).moneda
+          ),
           (req.headers["x-correlation-id"] as string | undefined) ?? randomUUID(),
           client
         );
