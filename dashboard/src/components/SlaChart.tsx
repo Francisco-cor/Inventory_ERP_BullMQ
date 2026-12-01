@@ -10,26 +10,20 @@ import {
 } from "recharts";
 import type { OrdenSla } from "../types.js";
 import { Card, CardHeader, CardTitle, CardContent } from "./ui/card.js";
-import { useI18n, type TranslationKey } from "../i18n/index.js";
+import { useI18n } from "../i18n/index.js";
 
-const COLORS: Record<string, string> = {
-  pendiente: "#e3b341",
-  confirmada: "#3fb950",
-  cancelada: "#f85149",
-  sla_warning: "#ff6b6b",
-};
-
-const STATE_KEY: Record<string, TranslationKey> = {
-  pendiente: "order.state.pendiente",
-  confirmada: "order.state.confirmada",
-  cancelada: "order.state.cancelada",
-  sla_warning: "sla.state.warning",
-};
+interface Bucket {
+  label: string;
+  min: number;
+  max: number;
+  count: number;
+  fill: string;
+}
 
 export function SlaChart({ ordenes }: { ordenes: OrdenSla[] }) {
   const { t } = useI18n();
   // Histogram buckets: 0-5s, 5-15s, 15-30s, 30-60s, 60s+
-  const buckets = [
+  const buckets: Bucket[] = [
     { label: "0-5s", min: 0, max: 5, count: 0, fill: "#3fb950" },
     { label: "5-15s", min: 5, max: 15, count: 0, fill: "#58a6ff" },
     { label: "15-30s", min: 15, max: 30, count: 0, fill: "#e3b341" },
@@ -69,21 +63,36 @@ export function SlaChart({ ordenes }: { ordenes: OrdenSla[] }) {
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <div className="h-[180px] w-full">
+        <div className="h-[200px] w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={buckets}>
+            <BarChart data={buckets} margin={{ top: 4, right: 8, bottom: 18, left: 4 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#21262d" />
               <XAxis
                 dataKey="label"
                 tick={{ fontSize: 10, fill: "#8b949e" }}
                 axisLine={false}
                 tickLine={false}
+                label={{
+                  value: t("sla.axis.duration"),
+                  position: "insideBottom",
+                  offset: -8,
+                  fill: "#8b949e",
+                  fontSize: 10,
+                }}
               />
               <YAxis
                 tick={{ fontSize: 10, fill: "#8b949e" }}
                 axisLine={false}
                 tickLine={false}
                 allowDecimals={false}
+                width={46}
+                label={{
+                  value: t("sla.axis.orders"),
+                  angle: -90,
+                  position: "insideLeft",
+                  fill: "#8b949e",
+                  fontSize: 10,
+                }}
               />
               <Tooltip
                 contentStyle={{
@@ -92,6 +101,10 @@ export function SlaChart({ ordenes }: { ordenes: OrdenSla[] }) {
                   borderRadius: 6,
                   fontSize: 11,
                 }}
+                formatter={(value: number) => [
+                  t("sla.tooltip.count", { count: value }),
+                  t("sla.tooltip.orders"),
+                ]}
               />
               <Bar dataKey="count" radius={[4, 4, 0, 0]}>
                 {buckets.map((b, i) => (
@@ -101,14 +114,19 @@ export function SlaChart({ ordenes }: { ordenes: OrdenSla[] }) {
             </BarChart>
           </ResponsiveContainer>
         </div>
-        <div className="mt-2 flex flex-wrap gap-2 text-[10px] text-muted-foreground">
-          {Object.keys(COLORS).map((key) => (
-            <span key={key} className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full" style={{ background: COLORS[key] }} />{" "}
-              {STATE_KEY[key] ? t(STATE_KEY[key]) : key}
+        <div
+          role="list"
+          aria-label={t("sla.legendAria")}
+          className="mt-2 flex flex-wrap gap-2 text-[10px] text-muted-foreground"
+        >
+          {buckets.map((bucket) => (
+            <span key={bucket.label} role="listitem" className="flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full" style={{ background: bucket.fill }} />{" "}
+              {bucket.label} · {bucket.count}
             </span>
           ))}
         </div>
+        <p className="mt-1 text-[10px] text-muted-foreground">{t("sla.axis.caption")}</p>
       </CardContent>
     </Card>
   );
