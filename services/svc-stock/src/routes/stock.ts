@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
-import { pool } from "../db/pool.js";
+import { pool, rollbackTransaction } from "../db/pool.js";
 import { publishEvent, EVENTS } from "../events/publisher.js";
 import { requireAuth, requireRole } from "../plugins/auth.js";
 import {
@@ -19,7 +19,7 @@ import {
   removeExpiredIdempotencyKey,
   saveIdempotent,
 } from "../plugins/idempotency.js";
-import { tipoAlertaStock } from "../domain/stock-policy.js";
+import { ajusteDesbordaInteger, tipoAlertaStock } from "../domain/stock-policy.js";
 
 const STOCK_UMBRAL = Number(process.env.STOCK_ALERTA_UMBRAL ?? 10);
 
@@ -240,7 +240,7 @@ export async function stockRoutes(app: FastifyInstance) {
         );
 
         if (rows.length === 0) {
-          await client.query("ROLLBACK");
+          await rollbackTransaction(client);
           return reply.status(404).send({
             error: "NotFound",
             message: `Stock no encontrado para producto ${productoId}`,
@@ -251,11 +251,22 @@ export async function stockRoutes(app: FastifyInstance) {
 
         const nuevoDisponible = rows[0].disponible + delta;
         if (nuevoDisponible < 0) {
-          await client.query("ROLLBACK");
+          await rollbackTransaction(client);
           return reply.status(409).send({
             error: "Conflict",
             message: `El ajuste resultaría en stock negativo (actual: ${rows[0].disponible}, delta: ${delta})`,
             statusCode: 409,
+            timestamp: new Date().toISOString(),
+          });
+        }
+        if (ajusteDesbordaInteger(rows[0].disponible, delta)) {
+          await rollbackTransaction(client);
+          return reply.status(400).send({
+            error: "ValidationError",
+            message:
+              `El ajuste desborda el máximo entero de stock (máximo 2147483647, ` +
+              `actual: ${rows[0].disponible}, delta: ${delta})`,
+            statusCode: 400,
             timestamp: new Date().toISOString(),
           });
         }
@@ -297,7 +308,7 @@ export async function stockRoutes(app: FastifyInstance) {
 
         return responseBody;
       } catch (err) {
-        if (!committed) await client.query("ROLLBACK");
+        if (!committed) await rollbackTransaction(client);
         throw err;
       } finally {
         client.release();

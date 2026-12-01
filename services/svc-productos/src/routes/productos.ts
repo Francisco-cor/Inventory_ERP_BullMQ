@@ -1,8 +1,9 @@
 import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
-import { pool } from "../db/pool.js";
+import { pool, rollbackTransaction } from "../db/pool.js";
 import { publishEvent } from "../events/publisher.js";
 import { CrearProductoSchema, ActualizarProductoSchema } from "../domain/producto.schema.js";
+import { buildProductoUpdatePlan, UnknownProductoFieldError } from "../domain/producto-update.js";
 import {
   toProductoActualizadoEvent,
   toProductoCreadoEvent,
@@ -162,7 +163,7 @@ export async function productosRoutes(app: FastifyInstance) {
           .status(201)
           .send({ data: mapProducto(producto as ProductoDbRow) });
       } catch (err) {
-        await client.query("ROLLBACK");
+        await rollbackTransaction(client);
         // 23505 = unique_violation. El único UNIQUE de productos es el SKU:
         // devolver 409 (conflicto de dominio) en vez del 500 genérico.
         if ((err as { code?: string }).code === "23505") {
@@ -222,17 +223,24 @@ export async function productosRoutes(app: FastifyInstance) {
       }
 
       const cambios = parsed.data;
-      const setClauses: string[] = [];
-      const values: unknown[] = [];
-      let i = 1;
-
-      for (const [key, value] of Object.entries(cambios)) {
-        if (value !== undefined) {
-          const col = key.replace(/([A-Z])/g, "_$1").toLowerCase();
-          setClauses.push(`${col} = $${i++}`);
-          values.push(value);
+      let plan: ReturnType<typeof buildProductoUpdatePlan>;
+      try {
+        plan = buildProductoUpdatePlan(cambios);
+      } catch (err) {
+        if (err instanceof UnknownProductoFieldError) {
+          return reply.status(400).send({
+            error: "ValidationError",
+            message: err.message,
+            statusCode: 400,
+            timestamp: new Date().toISOString(),
+          });
         }
+        throw err;
       }
+      const { columns } = plan;
+      const values: unknown[] = [...plan.values];
+      const setClauses = columns.map((col, index) => `${col} = $${index + 1}`);
+      const idPlaceholder = columns.length + 1;
 
       if (setClauses.length === 0) {
         return reply.status(400).send({
@@ -248,12 +256,12 @@ export async function productosRoutes(app: FastifyInstance) {
       try {
         await client.query("BEGIN");
         const { rows } = await client.query(
-          `UPDATE productos SET ${setClauses.join(", ")} WHERE id = $${i} RETURNING *`,
+          `UPDATE productos SET ${setClauses.join(", ")} WHERE id = $${idPlaceholder} RETURNING *`,
           values
         );
 
         if (rows.length === 0) {
-          await client.query("ROLLBACK");
+          await rollbackTransaction(client);
           return reply.status(404).send({
             error: "NotFound",
             message: `Producto ${id} no encontrado`,
@@ -264,7 +272,12 @@ export async function productosRoutes(app: FastifyInstance) {
 
         await publishEvent(
           "producto.actualizado",
-          toProductoActualizadoEvent(id, cambios, rows[0].actualizado_en),
+          toProductoActualizadoEvent(
+            id,
+            cambios,
+            (rows[0] as ProductoDbRow).actualizado_en,
+            (rows[0] as ProductoDbRow).moneda
+          ),
           (req.headers["x-correlation-id"] as string | undefined) ?? randomUUID(),
           client
         );
@@ -272,7 +285,7 @@ export async function productosRoutes(app: FastifyInstance) {
         await client.query("COMMIT");
         return { data: mapProducto(rows[0] as ProductoDbRow) };
       } catch (err) {
-        await client.query("ROLLBACK");
+        await rollbackTransaction(client);
         throw err;
       } finally {
         client.release();
@@ -309,7 +322,7 @@ export async function productosRoutes(app: FastifyInstance) {
         );
 
         if (rows.length === 0) {
-          await client.query("ROLLBACK");
+          await rollbackTransaction(client);
           return reply.status(404).send({
             error: "NotFound",
             message: `Producto ${id} no encontrado o ya estaba inactivo`,
@@ -327,7 +340,7 @@ export async function productosRoutes(app: FastifyInstance) {
         await client.query("COMMIT");
         return reply.status(204).send();
       } catch (err) {
-        await client.query("ROLLBACK");
+        await rollbackTransaction(client);
         throw err;
       } finally {
         client.release();

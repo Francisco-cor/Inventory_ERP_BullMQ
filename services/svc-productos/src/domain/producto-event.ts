@@ -41,12 +41,15 @@ export function toProductoCreadoEvent(producto: ProductoDbRowForEvent) {
 export function toProductoActualizadoEvent(
   productoId: string,
   cambios: Record<string, unknown>,
-  actualizadoEn: Date | string | null | undefined
+  actualizadoEn: Date | string | null | undefined,
+  moneda?: string | null
 ) {
   const timestamp = iso(actualizadoEn);
   return {
     productoId,
-    cambios,
+    // La moneda viaja siempre con el snapshot de la fila para que la
+    // proyección de órdenes no dependa de un fallback fijo.
+    cambios: { ...cambios, ...(moneda ? { moneda } : {}) },
     ...(timestamp ? { actualizadoEn: timestamp } : {}),
   };
 }

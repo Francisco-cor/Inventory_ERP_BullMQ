@@ -90,3 +90,31 @@ describe("producer timestamps", () => {
     });
   });
 });
+
+describe("moneda propagation", () => {
+  it("includes the row currency in producto.actualizado", () => {
+    const event = toProductoActualizadoEvent(
+      "00000000-0000-4000-8000-000000000001",
+      { precio: 11 },
+      "2026-01-02T00:00:00.000Z",
+      "EUR"
+    );
+
+    expect(event.cambios).toEqual({ precio: 11, moneda: "EUR" });
+  });
+
+  it("includes the row currency in producto.creado when PostgreSQL returns it", () => {
+    const event = toProductoCreadoEvent({
+      id: "00000000-0000-4000-8000-000000000001",
+      sku: "SKU-1",
+      nombre: "Producto",
+      descripcion: null,
+      precio: 10,
+      moneda: "EUR",
+      unidad: "pza",
+      activo: true,
+    });
+
+    expect(event.producto.moneda).toBe("EUR");
+  });
+});

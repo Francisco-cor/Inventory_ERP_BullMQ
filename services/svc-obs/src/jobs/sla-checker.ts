@@ -1,8 +1,8 @@
 import { createLogger } from "@erp/logger";
 import { Queue, Worker } from "bullmq";
 import { randomUUID } from "node:crypto";
-import { EVENTS } from "@erp/event-bus";
-import { pool } from "../db/pool.js";
+import { EVENTS, attachBusErrorHandler } from "@erp/event-bus";
+import { pool, rollbackTransaction } from "../db/pool.js";
 import { publishEvent } from "../events/publisher.js";
 import { config } from "../config.js";
 import { segundosPendiente } from "./sla-policy.js";
@@ -37,6 +37,7 @@ export async function startSlaChecker(
   };
 
   queue = new Queue(QUEUE_NAME, { connection });
+  attachBusErrorHandler(queue, { logger: log, label: `queue:${QUEUE_NAME}` });
 
   // Remove any existing repeatable jobs from previous runs
   const repeatableJobs = await queue.getRepeatableJobs();
@@ -111,7 +112,7 @@ export async function startSlaChecker(
           await client.query("COMMIT");
         } catch (err) {
           try {
-            await client.query("ROLLBACK");
+            await rollbackTransaction(client);
           } catch {
             void 0;
           }
@@ -129,6 +130,8 @@ export async function startSlaChecker(
     },
     { connection }
   );
+
+  attachBusErrorHandler(worker, { logger: log, label: `worker:${QUEUE_NAME}` });
 
   worker.on("failed", (job, err) => {
     log.error({ err, jobId: job?.id }, "[sla-checker] job failed");

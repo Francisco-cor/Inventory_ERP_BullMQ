@@ -61,6 +61,9 @@ const BaseEnvSchema = z
     // Permite rotar sin cortar el servicio manteniendo dos claves activas.
     API_KEYS: z.string().optional(),
     CORS_ORIGIN: z.string().optional(),
+    // Bypass de autenticación SOLO para desarrollo local: exige flag positivo
+    // además de NODE_ENV=development y ausencia de claves/JWT. Default: false.
+    ALLOW_DEV_AUTH: z.enum(["true", "false"]).default("false"),
     JWT_SECRET: z.string().min(32, "JWT_SECRET debe tener al menos 32 caracteres").optional(),
     SESSION_TTL_SECONDS: z.coerce.number().int().min(300).max(604_800).default(28_800),
     // "false" solo para desarrollo sin TLS; en producción el default es true.
@@ -81,6 +84,11 @@ const BaseEnvSchema = z
     // Dependencia temporal de catálogo para validar snapshots de órdenes
     PRODUCTOS_SERVICE_URL: z.string().url().default("http://localhost:3001"),
     CATALOG_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(100).max(10000).default(1500),
+    // Espera/retry de la proyección local antes de responder 503 en POST /ordenes.
+    CATALOG_PROJECTION_WAIT_MS: z.coerce.number().int().min(0).max(60000).default(1500),
+    CATALOG_PROJECTION_RETRY_MS: z.coerce.number().int().min(25).max(10000).default(100),
+    // 0 desactiva el límite de frescura (un producto sin cambios no está obsoleto).
+    CATALOG_MAX_STALENESS_MS: z.coerce.number().int().min(0).max(86_400_000).default(0),
 
     // DB
     DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(5000),
@@ -168,6 +176,8 @@ export const AuthEnvSchema = z
     ADMIN_API_KEY: z.string().optional(),
     API_KEYS: z.string().optional(),
     CORS_ORIGIN: z.string().optional(),
+    // Mismo flag que los servicios: el bypass solo existe en development.
+    ALLOW_DEV_AUTH: z.enum(["true", "false"]).default("false"),
     JWT_SECRET: z.string().min(32, "JWT_SECRET debe tener al menos 32 caracteres").optional(),
     SESSION_TTL_SECONDS: z.coerce.number().int().min(300).max(604_800).default(28_800),
     SESSION_COOKIE_SECURE: z.enum(["true", "false"]).optional(),
@@ -209,6 +219,19 @@ function validateApiKeysJson(raw: string, production: boolean): string | null {
       }
       if (!key.scopes.every((scope) => ["read", "write", "admin"].includes(String(scope)))) {
         return `API_KEYS[${index}].scopes contiene un valor inválido`;
+      }
+    }
+    if (key.role !== undefined) {
+      // El rol explícito sigue mandando (es lo documentado), pero no puede
+      // declarar más privilegios que sus scopes: eso convertiría la
+      // configuración de mínimo privilegio en decorativa.
+      const scopes = Array.isArray(key.scopes) ? key.scopes.map(String) : ["read"];
+      const role = String(key.role);
+      if (role === "admin" && !scopes.includes("admin")) {
+        return `API_KEYS[${index}]: rol 'admin' exige el scope 'admin'`;
+      }
+      if (role === "operador" && !scopes.includes("write") && !scopes.includes("admin")) {
+        return `API_KEYS[${index}]: rol 'operador' exige el scope 'write' o 'admin'`;
       }
     }
   }

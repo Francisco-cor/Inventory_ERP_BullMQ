@@ -64,6 +64,34 @@ describe("orden.schema", () => {
       ).toBe(false);
     });
 
+    it("rechaza precios con más de 2 decimales en lugar de redondearlos", () => {
+      for (const precioUnitario of [12.345, 0.005, 19.999]) {
+        const parsed = LineaOrdenSchema.safeParse({
+          productoId: "11111111-1111-4111-8111-111111111001",
+          sku: "A",
+          cantidad: 1,
+          precioUnitario,
+        });
+        expect(parsed.success).toBe(false);
+        if (!parsed.success) {
+          expect(parsed.error.issues[0].message).toMatch(/más de 2 decimales/);
+        }
+      }
+    });
+
+    it("acepta precios con 1 o 2 decimales", () => {
+      for (const precioUnitario of [0.1, 12.35, 19.99, 100]) {
+        expect(
+          LineaOrdenSchema.safeParse({
+            productoId: "11111111-1111-4111-8111-111111111001",
+            sku: "A",
+            cantidad: 1,
+            precioUnitario,
+          }).success
+        ).toBe(true);
+      }
+    });
+
     it("acepta precio 0", () => {
       expect(
         LineaOrdenSchema.safeParse({

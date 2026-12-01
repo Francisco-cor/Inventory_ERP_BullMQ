@@ -1,10 +1,10 @@
 import { createLogger } from "@erp/logger";
 import { pool } from "../db/pool.js";
+import { buildObsRetentionStatements, RECEIPTS_RETENTION_DAYS } from "./retention-policy.js";
 
 const log = createLogger({ service: "svc-obs" });
 
 const RETENTION_DAYS = Number(process.env.RETENTION_DAYS ?? 90);
-const RECEIPTS_RETENTION_DAYS = 30;
 
 export async function runRetention(): Promise<number> {
   let total = 0;
@@ -13,23 +13,9 @@ export async function runRetention(): Promise<number> {
     total += rowCount ?? 0;
   };
 
-  await remove(`DELETE FROM event_log WHERE emitido_en < NOW() - INTERVAL '1 day' * $1`, [
-    RETENTION_DAYS,
-  ]);
-  await remove(
-    `DELETE FROM outbox WHERE published_at IS NOT NULL AND published_at < NOW() - INTERVAL '1 day' * $1`,
-    [RETENTION_DAYS]
-  );
-  await remove(
-    `DELETE FROM outbox WHERE estado = 'failed' AND created_at < NOW() - INTERVAL '1 day' * $1`,
-    [RETENTION_DAYS]
-  );
-  await remove(`DELETE FROM outbox_delivery_dlq WHERE failed_at < NOW() - INTERVAL '1 day' * $1`, [
-    RETENTION_DAYS,
-  ]);
-  await remove(`DELETE FROM eventos_recibidos WHERE recibido_en < NOW() - INTERVAL '1 day' * $1`, [
-    RECEIPTS_RETENTION_DAYS,
-  ]);
+  for (const statement of buildObsRetentionStatements(RETENTION_DAYS, RECEIPTS_RETENTION_DAYS)) {
+    await remove(statement.sql, statement.params);
+  }
 
   if (total > 0) {
     log.info(`[retention:obs] deleted ${total} rows (retention ${RETENTION_DAYS}d)`);

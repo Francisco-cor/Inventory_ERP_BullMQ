@@ -6,6 +6,8 @@ export {
   getEventBusDestinations,
 } from "./bus.js";
 export { validateEventPayload, eventSchemas } from "./schemas.js";
+export { attachBusErrorHandler, getBusErrorCount } from "./errors.js";
+export type { AttachBusErrorHandlerOptions, BusErrorLogger, ErrorEmitter } from "./errors.js";
 export {
   OUTBOX_MAX_RETRY_DELAY_MS,
   isCurrentSchemaVersion,

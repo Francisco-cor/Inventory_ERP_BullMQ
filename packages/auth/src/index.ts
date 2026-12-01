@@ -549,8 +549,16 @@ function authenticateApiKey(request: FastifyRequest, reply: FastifyReply, provid
   });
 }
 
+/**
+ * Bypass de autenticación para desarrollo local. Debe ser explícito y
+ * fail-closed: sin `ALLOW_DEV_AUTH=true` una instancia staging/demo sin claves
+ * responde 401 en lugar de conceder admin implícito. `NODE_ENV` ausente también
+ * falla cerrado (el default del schema de env es solo para el proceso, no para
+ * la decisión de seguridad).
+ */
 function devAuthBypassEnabled(): boolean {
-  if (isProduction()) return false;
+  if (getEnv("NODE_ENV") !== "development") return false;
+  if ((getEnv("ALLOW_DEV_AUTH") ?? "false").trim().toLowerCase() !== "true") return false;
   return loadApiKeys().length === 0 && !getJwtSecret();
 }
 
@@ -583,6 +591,9 @@ export async function requireAuth(request: FastifyRequest, reply: FastifyReply):
 
   if (devAuthBypassEnabled()) {
     const role: UserRole = "admin";
+    request.log.warn(
+      "[auth] ALLOW_DEV_AUTH activo: bypass de autenticación como admin (solo desarrollo)"
+    );
     setAuth(request, { kind: "api_key", role, scopes: scopesForRole(role) });
     return;
   }

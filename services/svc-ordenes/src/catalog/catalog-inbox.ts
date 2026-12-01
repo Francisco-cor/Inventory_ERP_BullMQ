@@ -11,8 +11,8 @@ import {
   applyProductoCreado,
   applyProductoActualizado,
   applyProductoEliminado,
-  type ProductoProjectionChanges,
 } from "./projection-writer.js";
+import { parseProductoCambios } from "./catalog-changes.js";
 
 const log = createLogger({ service: "svc-ordenes" });
 
@@ -64,19 +64,7 @@ export function validateCatalogPayload<T>(
   return parsed.data;
 }
 
-export function parseProductoCambios(cambios: Record<string, unknown>): ProductoProjectionChanges {
-  const precio =
-    cambios.precio === undefined || cambios.precio === null ? null : Number(cambios.precio);
-  if (precio !== null && (!Number.isFinite(precio) || precio < 0)) {
-    throw new Error("Precio inválido en producto.actualizado");
-  }
-  return {
-    sku: typeof cambios.sku === "string" ? cambios.sku : null,
-    precio,
-    activo: typeof cambios.activo === "boolean" ? cambios.activo : null,
-    unidad: typeof cambios.unidad === "string" ? cambios.unidad : null,
-  };
-}
+export { parseProductoCambios } from "./catalog-changes.js";
 
 function productSourceTimestamp(
   product: { actualizado_en?: string; actualizadoEn?: string },
@@ -92,7 +80,11 @@ function productSourceTimestamp(
  */
 function isPermanentCatalogEventError(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
-  return err.message.startsWith("ValidationError:") || err.message.startsWith("Precio inválido");
+  return (
+    err.message.startsWith("ValidationError:") ||
+    err.message.startsWith("Precio inválido") ||
+    err.message.startsWith("Moneda inválida")
+  );
 }
 
 export async function handleProductoCreado(

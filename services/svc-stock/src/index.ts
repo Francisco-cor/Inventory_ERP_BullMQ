@@ -15,6 +15,7 @@ import { eventBus } from "./events/bus.js";
 import { startOutboxRelay, stopOutboxRelay } from "./jobs/outbox-relay.js";
 import { startRetentionJob, stopRetentionJob } from "./jobs/retention.js";
 import { createLogger, correlationStore, normalizeCorrelationId } from "@erp/logger";
+import { attachBusErrorHandler } from "@erp/event-bus";
 import "./config.js";
 import {
   createMetrics,
@@ -123,6 +124,7 @@ async function bootstrap() {
         password: process.env.REDIS_PASSWORD || undefined,
       },
     });
+    attachBusErrorHandler(q, { logger: app.log, label: `bull-board:${q.name}` });
     createBullBoard({ queues: [new BullMQAdapter(q)], serverAdapter });
     await app.register(async (adminApp) => {
       adminApp.addHook("preHandler", requireAdmin);
@@ -147,7 +149,7 @@ async function bootstrap() {
         );
         return rows[0].pending as number;
       } catch {
-        return 0;
+        return null;
       }
     },
     getOutboxLag: async () => {
@@ -155,9 +157,11 @@ async function bootstrap() {
         const { rows } = await pool.query(
           "SELECT EXTRACT(EPOCH FROM (NOW() - MIN(created_at)))::int AS lag FROM outbox WHERE published_at IS NULL AND estado = 'pending'"
         );
+        // Sin filas pendientes el lag es 0 (dato válido); si la consulta falla
+        // el getter devuelve null y el updater cuenta el fallo.
         return (rows[0].lag as number) ?? 0;
       } catch {
-        return 0;
+        return null;
       }
     },
     getOutboxDeliveryMetrics: async () => {
@@ -172,7 +176,7 @@ async function bootstrap() {
         );
         return rows;
       } catch {
-        return [];
+        return null;
       }
     },
   });

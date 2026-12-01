@@ -30,16 +30,37 @@ export const dbBreaker = new CircuitBreaker({
   failurePredicate: isInfrastructureFailure,
 });
 
-function protectClient(client: pg.PoolClient): pg.PoolClient {
-  return new Proxy(client, {
-    get(target, property, receiver) {
-      if (property === "query") {
-        const query = target.query.bind(target) as (...queryArgs: unknown[]) => Promise<unknown>;
-        return (...args: unknown[]) => dbBreaker.exec(() => query(...args));
-      }
-      return Reflect.get(target, property, receiver);
-    },
-  }) as pg.PoolClient;
+/**
+ * Marca el cliente para que `release()` sea idempotente. Es necesario porque
+ * `rollbackTransaction` puede destruir la conexión (`release(err)`) y el
+ * `finally` del llamador vuelve a liberar el mismo cliente.
+ */
+export function withIdempotentRelease(client: pg.PoolClient): pg.PoolClient {
+  let released = false;
+  const originalRelease = client.release.bind(client);
+  client.release = ((err?: Error | boolean) => {
+    if (released) return;
+    released = true;
+    if (err === undefined) originalRelease();
+    else originalRelease(err);
+  }) as pg.PoolClient["release"];
+  return client;
+}
+
+/**
+ * Revierte una transacción SIN pasar por el circuit breaker. Las sentencias
+ * de control (BEGIN/COMMIT/ROLLBACK) no se envuelven: si el breaker abriera a
+ * mitad de transacción, el rollback de limpieza debe ejecutarse igualmente.
+ * Si el rollback falla, la conexión se destruye con `release(err)` para que
+ * nunca vuelva al pool con una transacción y locks abiertos.
+ */
+export async function rollbackTransaction(client: pg.PoolClient, cause?: unknown): Promise<void> {
+  try {
+    await client.query("ROLLBACK");
+  } catch (rollbackErr) {
+    log.error({ err: rollbackErr, cause }, "[db] rollback failed — destroying pooled connection");
+    client.release(rollbackErr as Error);
+  }
 }
 
 export const pool = new Proxy(rawPool, {
@@ -49,7 +70,11 @@ export const pool = new Proxy(rawPool, {
       return (...args: unknown[]) => dbBreaker.exec(() => query(...args));
     }
     if (property === "connect") {
-      return () => dbBreaker.exec(async () => protectClient(await target.connect()));
+      // El breaker protege la adquisición de conexión, pero el cliente se
+      // entrega sin envolver `query`: las transacciones se gestionan con
+      // sentencias crudas y un breaker abierto no puede dejar un ROLLBACK sin
+      // ejecutar. El autocommit (`pool.query`) sí sigue protegido.
+      return () => dbBreaker.exec(async () => withIdempotentRelease(await target.connect()));
     }
     return Reflect.get(target, property, receiver);
   },

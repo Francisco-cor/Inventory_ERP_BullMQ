@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { DomainEvent, EventName, ServiceName } from "@erp/shared-types";
 import { validateEventPayload } from "./schemas.js";
 import { createLogger } from "@erp/logger";
+import { attachBusErrorHandler, getBusErrorCount } from "./errors.js";
 
 export interface RedisConfig {
   host: string;
@@ -58,6 +59,7 @@ export function getBusMetrics() {
     consumed: metrics.consumed,
     unsupportedVersion: metrics.unsupportedVersion,
     dlq: metrics.dlq,
+    errors: getBusErrorCount(),
     byEvent,
   };
 }
@@ -168,11 +170,20 @@ export function createEventBus(config: EventBusConfig) {
   };
   const logger = createLogger({ service: serviceName });
 
+  // BullMQ emits `error` on every Queue/Worker; without a listener Node throws
+  // and a transient Redis failure kills the process. Subscribe on creation and
+  // count the failures for events_bus_errors_total.
+  function createQueue(target: ServiceName): Queue {
+    const q = new Queue(queueName(target), { connection });
+    attachBusErrorHandler(q, { logger, label: `queue:${queueName(target)}` });
+    return q;
+  }
+
   // One publish queue per service for fan-out — dynamic via EVENT_BUS_SERVICES
   const initialServices = getAllServices();
   if (!initialServices.includes(serviceName)) initialServices.push(serviceName);
   const publishQueues = new Map<ServiceName, Queue>(
-    initialServices.map((s) => [s, new Queue(queueName(s), { connection })])
+    initialServices.map((s) => [s, createQueue(s)])
   );
 
   // This service's own queue (used for the worker and DLQ reads)
@@ -227,6 +238,11 @@ export function createEventBus(config: EventBusConfig) {
       { connection, concurrency }
     );
 
+    attachBusErrorHandler(worker, {
+      logger,
+      label: `worker:${queueName(serviceName)}`,
+    });
+
     worker.on("failed", (job, err) => {
       metrics.failed += 1;
       if (job?.name) countersFor(job.name).failed += 1;
@@ -267,7 +283,7 @@ export function createEventBus(config: EventBusConfig) {
       targetServices.map((s) => {
         let q = publishQueues.get(s);
         if (!q) {
-          q = new Queue(queueName(s), { connection });
+          q = createQueue(s);
           publishQueues.set(s, q);
         }
         return q.add(name, event, { ...JOB_OPTIONS, jobId: event.id });
@@ -287,7 +303,7 @@ export function createEventBus(config: EventBusConfig) {
   async function enqueueToDestination(event: DomainEvent, destination: ServiceName): Promise<void> {
     let q = publishQueues.get(destination);
     if (!q) {
-      q = new Queue(queueName(destination), { connection });
+      q = createQueue(destination);
       publishQueues.set(destination, q);
     }
     await q.add(event.name, event, { ...JOB_OPTIONS, jobId: event.id });

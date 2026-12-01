@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluarReserva, tipoAlertaStock } from "./stock-policy.js";
+import { ajusteDesbordaInteger, evaluarReserva, tipoAlertaStock } from "./stock-policy.js";
 
 describe("stock policy", () => {
   it("allows exact and partial reservations without negative remaining stock", () => {
@@ -25,5 +25,17 @@ describe("stock policy", () => {
     expect(tipoAlertaStock(10, 10)).toBeNull();
     expect(tipoAlertaStock(4, 10)).toBe("stock_bajo");
     expect(tipoAlertaStock(0, 10)).toBe("stock_agotado");
+  });
+});
+
+describe("ajusteDesbordaInteger", () => {
+  it("allows adjustments up to the INTEGER maximum", () => {
+    expect(ajusteDesbordaInteger(2_147_483_647 - 10, 10)).toBe(false);
+    expect(ajusteDesbordaInteger(0, 1_000_000)).toBe(false);
+  });
+
+  it("flags adjustments that would overflow INTEGER", () => {
+    expect(ajusteDesbordaInteger(2_147_483_647, 1)).toBe(true);
+    expect(ajusteDesbordaInteger(2_147_483_000, 1_000)).toBe(true);
   });
 });
