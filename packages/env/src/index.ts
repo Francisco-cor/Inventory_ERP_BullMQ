@@ -216,6 +216,19 @@ function validateApiKeysJson(raw: string, production: boolean): string | null {
         return `API_KEYS[${index}].scopes contiene un valor inválido`;
       }
     }
+    if (key.role !== undefined) {
+      // El rol explícito sigue mandando (es lo documentado), pero no puede
+      // declarar más privilegios que sus scopes: eso convertiría la
+      // configuración de mínimo privilegio en decorativa.
+      const scopes = Array.isArray(key.scopes) ? key.scopes.map(String) : ["read"];
+      const role = String(key.role);
+      if (role === "admin" && !scopes.includes("admin")) {
+        return `API_KEYS[${index}]: rol 'admin' exige el scope 'admin'`;
+      }
+      if (role === "operador" && !scopes.includes("write") && !scopes.includes("admin")) {
+        return `API_KEYS[${index}]: rol 'operador' exige el scope 'write' o 'admin'`;
+      }
+    }
   }
   return null;
 }

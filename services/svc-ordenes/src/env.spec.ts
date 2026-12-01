@@ -122,3 +122,46 @@ describe("ALLOW_DEV_AUTH", () => {
     expect(() => validateEnv({ ...base, ALLOW_DEV_AUTH: "1" })).toThrow(/ALLOW_DEV_AUTH/);
   });
 });
+
+describe("API_KEYS role/scopes coherence", () => {
+  const base = {
+    DATABASE_URL: "postgres://user:pass@db:5432/db",
+    NODE_ENV: "development" as const,
+  };
+  const key = (extra: Record<string, unknown>) =>
+    JSON.stringify([{ kid: "k1", key: "a".repeat(32), ...extra }]);
+
+  it("rejects an admin role without the admin scope", () => {
+    expect(() =>
+      validateEnv({ ...base, API_KEYS: key({ role: "admin", scopes: ["read", "write"] }) })
+    ).toThrow(/rol 'admin' exige el scope 'admin'/);
+    expect(() => validateEnv({ ...base, API_KEYS: key({ role: "admin" }) })).toThrow(
+      /rol 'admin' exige el scope 'admin'/
+    );
+  });
+
+  it("rejects an operador role without write or admin scope", () => {
+    expect(() =>
+      validateEnv({ ...base, API_KEYS: key({ role: "operador", scopes: ["read"] }) })
+    ).toThrow(/rol 'operador' exige el scope 'write' o 'admin'/);
+  });
+
+  it("accepts coherent roles and lector with any scope", () => {
+    expect(() =>
+      validateEnv({ ...base, API_KEYS: key({ role: "admin", scopes: ["admin"] }) })
+    ).not.toThrow();
+    expect(() =>
+      validateEnv({ ...base, API_KEYS: key({ role: "operador", scopes: ["read", "write"] }) })
+    ).not.toThrow();
+    expect(() =>
+      validateEnv({ ...base, API_KEYS: key({ role: "lector", scopes: ["read"] }) })
+    ).not.toThrow();
+    expect(() =>
+      validateEnv({ ...base, API_KEYS: key({ role: "lector", scopes: ["read", "write"] }) })
+    ).not.toThrow();
+  });
+
+  it("leaves scope-derived roles unrestricted when role is absent", () => {
+    expect(() => validateEnv({ ...base, API_KEYS: key({ scopes: ["read"] }) })).not.toThrow();
+  });
+});
