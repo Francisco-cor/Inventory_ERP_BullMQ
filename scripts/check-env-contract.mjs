@@ -28,6 +28,10 @@ const HOST_ONLY = [
   /^(PRODUCTOS|ORDENES|STOCK|OBS)_DATABASE_URL$/,
   /^(PRODUCTOS|ORDENES|STOCK|OBS)_DB_(NAME|USER|PASS)$/,
   /^COMPOSE_PROJECT_NAME$/,
+  // Variables de build del dashboard (Vite las lee de dashboard/.env, no de
+  // Compose). Ver docs/configuration.md#dashboard-build-time-variables.
+  /^VITE_API_BASE$/,
+  /^VITE_PROXY_TARGET$/,
 ];
 
 /** Devuelve Map<nombre, {line, value}> con las claves no comentadas. */

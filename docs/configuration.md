@@ -201,31 +201,44 @@ inside the Docker network; do not publish that route.
 These variables are not part of the service schema. They configure Compose, the scripts, or the
 local test runners.
 
-| Variable                                                      | Default                                                                | Used by                                                             |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `COMPOSE_PROJECT_NAME`                                        | `inventory-erp`                                                        | Compose project name.                                               |
-| `ERP_SECRET_PREFIX`                                           | `inventory-erp`                                                        | Prefix for external secret names in the overlay.                    |
-| `GRAFANA_ADMIN_USER`                                          | `admin`                                                                | Observability overlay.                                              |
-| `GRAFANA_ADMIN_PASSWORD`                                      | none, required                                                         | Observability overlay. Compose refuses to start Grafana without it. |
-| `ERP_TLS_CERTS_DIR`                                           | `./certs`                                                              | Production overlay. Directory with `server.crt` and `server.key`.   |
-| `PRODUCTOS_DATABASE_URL`                                      | `postgres://productos_user:productos_pass@127.0.0.1:5433/productos_db` | `scripts/seed.sh`, `scripts/migrate.sh`, and host-side tooling.     |
-| `ORDENES_DATABASE_URL`                                        | `postgres://ordenes_user:ordenes_pass@127.0.0.1:5434/ordenes_db`       | Same.                                                               |
-| `STOCK_DATABASE_URL`                                          | `postgres://stock_user:stock_pass@127.0.0.1:5435/stock_db`             | Same.                                                               |
-| `OBS_DATABASE_URL`                                            | `postgres://obs_user:obs_pass@127.0.0.1:5436/obs_db`                   | Same.                                                               |
-| `PRODUCTOS_DB_NAME`, `PRODUCTOS_DB_USER`, `PRODUCTOS_DB_PASS` | `productos_db`, `productos_user`, `productos_pass`                     | `scripts/backup.sh`, `scripts/restore.sh`.                          |
-| `ORDENES_DB_*`, `STOCK_DB_*`, `OBS_DB_*`                      | matching `*_db`, `*_user`, `*_pass`                                    | Same.                                                               |
-| `CHOKIDAR_USEPOLLING`, `CHOKIDAR_INTERVAL`                    | empty, `300`                                                           | Development overlay file watching.                                  |
-| `VITE_PROXY_TARGET`                                           | `https://nginx`                                                        | Development dashboard proxy.                                        |
-| `NODE_EXTRA_CA_CERTS`                                         | empty                                                                  | Node clients that need to trust the local development CA.           |
-| `ERP_BASE_URL`                                                | `https://localhost`                                                    | E2E tests and load tests.                                           |
-| `ERP_API_KEY`                                                 | empty                                                                  | E2E tests and `make chaos-scale`.                                   |
-| `ERP_CA_CERT`                                                 | `../../nginx/certs/ca.crt`                                             | E2E tests, relative to `tests/e2e`.                                 |
+| Variable                                                      | Default                                                                | Used by                                                                                                                      |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `COMPOSE_PROJECT_NAME`                                        | `inventory-erp`                                                        | Compose project name.                                                                                                        |
+| `ERP_SECRET_PREFIX`                                           | `inventory-erp`                                                        | Prefix for external secret names in the overlay.                                                                             |
+| `GRAFANA_ADMIN_USER`                                          | `admin`                                                                | Observability overlay.                                                                                                       |
+| `GRAFANA_ADMIN_PASSWORD`                                      | none, required                                                         | Observability overlay. Compose refuses to start Grafana without it.                                                          |
+| `ERP_TLS_CERTS_DIR`                                           | `./certs`                                                              | Production overlay. Directory with `server.crt` and `server.key`.                                                            |
+| `PRODUCTOS_DATABASE_URL`                                      | `postgres://productos_user:productos_pass@127.0.0.1:5433/productos_db` | `scripts/seed.sh`, `scripts/migrate.sh`, and host-side tooling.                                                              |
+| `ORDENES_DATABASE_URL`                                        | `postgres://ordenes_user:ordenes_pass@127.0.0.1:5434/ordenes_db`       | Same.                                                                                                                        |
+| `STOCK_DATABASE_URL`                                          | `postgres://stock_user:stock_pass@127.0.0.1:5435/stock_db`             | Same.                                                                                                                        |
+| `OBS_DATABASE_URL`                                            | `postgres://obs_user:obs_pass@127.0.0.1:5436/obs_db`                   | Same.                                                                                                                        |
+| `PRODUCTOS_DB_NAME`, `PRODUCTOS_DB_USER`, `PRODUCTOS_DB_PASS` | `productos_db`, `productos_user`, `productos_pass`                     | `scripts/backup.sh`, `scripts/restore.sh`.                                                                                   |
+| `ORDENES_DB_*`, `STOCK_DB_*`, `OBS_DB_*`                      | matching `*_db`, `*_user`, `*_pass`                                    | Same.                                                                                                                        |
+| `CHOKIDAR_USEPOLLING`, `CHOKIDAR_INTERVAL`                    | empty, `300`                                                           | Development overlay file watching.                                                                                           |
+| `VITE_API_BASE`                                               | empty (same-origin)                                                    | Dashboard build-time API origin. Vite exposes `VITE_*` from `dashboard/.env`; the dashboard image bakes it in at build time. |
+| `VITE_PROXY_TARGET`                                           | `https://localhost`                                                    | Development dashboard proxy target (the dev Compose overlay sets `https://nginx`).                                           |
+| `NODE_EXTRA_CA_CERTS`                                         | empty                                                                  | Node clients that need to trust the local development CA.                                                                    |
+| `ERP_BASE_URL`                                                | `https://localhost`                                                    | E2E tests and load tests.                                                                                                    |
+| `ERP_API_KEY`                                                 | empty                                                                  | E2E tests and `make chaos-scale`.                                                                                            |
+| `ERP_CA_CERT`                                                 | `../../nginx/certs/ca.crt`                                             | E2E tests, relative to `tests/e2e`.                                                                                          |
 
 The internal service ports are fixed: Compose runs `svc-productos`, `svc-ordenes`, `svc-stock`,
 `svc-obs`, and `svc-auth` on 3001-3005, the healthchecks probe those ports, and the nginx upstream
 uses them. `PORT` remains supported only when a service runs outside Compose; changing it inside
 the stack breaks the healthchecks and the proxy. The old `PORT_*` variables were removed from the
 contract because setting them never worked end to end.
+
+### Dashboard build-time variables
+
+The dashboard is a separate npm project with its own lockfile and build. Vite loads `VITE_*`
+variables from `dashboard/.env` (or the shell) when it builds, and bakes them into the bundle.
+[`dashboard/.env.example`](../dashboard/.env.example) documents them.
+
+`VITE_API_BASE` is the API origin. The default is empty, which means same-origin: nginx serves the
+SPA and proxies `/api/*` to the services. Set it only when the API is on a different origin; in
+that case add the origin to the dashboard CSP `connect-src` and to `CORS_ORIGIN` of the services.
+The old `vite.config.ts` `define` read `process.env`, which ignored `dashboard/.env`; it was
+removed in this iteration.
 
 ### Direct reads outside the schema
 
