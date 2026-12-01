@@ -10,7 +10,7 @@ COPY dashboard/ .
 
 RUN npm run build
 
-FROM nginx:1.27-alpine AS production
+FROM nginx:1.31-alpine AS production
 COPY --from=build /app/dashboard/dist /usr/share/nginx/html
 COPY dashboard/nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 3000
