@@ -211,6 +211,17 @@ export async function stockRoutes(app: FastifyInstance) {
       const { productoId } = req.params as { productoId: string };
       const { delta, motivo } = req.body as { delta: number; motivo: string };
 
+      // Un ajuste sin cambio no es un movimiento: aceptarlo generaría una fila
+      // en el ledger y un evento `stock.ajustado` que no reflejan nada real.
+      if (delta === 0) {
+        return reply.status(400).send({
+          error: "ValidationError",
+          message: "delta debe ser distinto de 0: un ajuste sin cambio no es un movimiento",
+          statusCode: 400,
+          timestamp: new Date().toISOString(),
+        });
+      }
+
       const client = await pool.connect();
       let committed = false;
       try {

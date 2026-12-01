@@ -227,10 +227,8 @@ describe("svc-stock HTTP edge", () => {
     }
   });
 
-  // BUG CONOCIDO (W1 no lo corrigió): un ajuste con delta 0 se acepta y genera
-  // un movimiento + evento sin cambiar el stock. La prueba queda marcada como
-  // fallo esperado para evidenciarlo sin romper la suite.
-  it.fails("rejects a zero-delta adjustment as a no-op", async () => {
+  // Un ajuste sin cambio se rechaza: no debe generar movimiento ni evento.
+  it("rejects a zero-delta adjustment as a no-op", async () => {
     const app = await buildApp();
     try {
       const response = await app.inject({
