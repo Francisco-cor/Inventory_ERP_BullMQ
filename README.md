@@ -208,6 +208,10 @@ Internal service ports are fixed on 3001-3005 because healthchecks and the nginx
 them. `PORT` only applies when a service runs outside Compose. PostgreSQL and Redis publish on
 loopback ports 5433-5436 and 6379 for local tooling.
 
+The Compose project name, the npm workspace, the Kubernetes namespace, and the default
+`ERP_SECRET_PREFIX` remain `inventory-erp`. They are deployment identifiers, not the project
+brand; renaming them would orphan existing volumes, namespaces, and external secrets.
+
 ## API
 
 All routes except login are behind authentication. Use `X-Api-Key` for scripts, or the session

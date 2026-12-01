@@ -64,7 +64,7 @@ docker buildx build --platform linux/amd64 --push \
 The base references `ghcr.io/example/stockwright/<image>:1.0.0` placeholders. The release
 workflow publishes `ghcr.io/<owner>/<repository>/<image>:<version>`, with the repository name
 lowercased (for example `ghcr.io/francisco-cor/stockwright/svc-productos`). Replace
-`example` and `inventory-erp` in the `prod` overlay (and in the base if you apply it directly),
+`example` and `stockwright` in the `prod` overlay (and in the base if you apply it directly),
 then pin digests before deploying:
 
 ```yaml

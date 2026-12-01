@@ -23,8 +23,8 @@ make doctor
 ## First setup
 
 ```bash
-git clone <your-fork-url> inventory-erp
-cd inventory-erp
+git clone <your-fork-url> stockwright
+cd stockwright
 npm ci
 cp .env.example .env
 npm run build:packages

@@ -212,6 +212,10 @@ Los puertos internos de los servicios son fijos 3001-3005 porque los healthcheck
 nginx los usan. `PORT` solo aplica cuando un servicio corre fuera de Compose. PostgreSQL y Redis
 publican en loopback los puertos 5433-5436 y 6379 para herramientas locales.
 
+El nombre del proyecto Compose, el workspace npm, el namespace de Kubernetes y el default de
+`ERP_SECRET_PREFIX` siguen siendo `inventory-erp`. Son identificadores de despliegue, no la marca
+del proyecto; renombrarlos dejaría huérfanos volúmenes, namespaces y secretos externos existentes.
+
 ## API
 
 Todas las rutas salvo el login están detrás de autenticación. Usa `X-Api-Key` en scripts, o la cookie
