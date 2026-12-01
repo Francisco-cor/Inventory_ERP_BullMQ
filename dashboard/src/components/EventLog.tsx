@@ -88,7 +88,11 @@ export function EventLog({ events, connected, onClear }: Props) {
           <Badge variant="secondary" className="ml-2">
             {events.length}
           </Badge>
-          <span className={cn("ml-2 text-xs", connected ? "text-green-400" : "text-red-400")}>
+          <span
+            role="status"
+            aria-live="polite"
+            className={cn("ml-2 text-xs", connected ? "text-green-400" : "text-red-400")}
+          >
             {connected ? t("eventLog.connected") : t("eventLog.disconnected")}
           </span>
         </CardTitle>

@@ -38,11 +38,14 @@ describe("EventLog", () => {
     expect(screen.getByText("orden.creada")).toBeInTheDocument();
     expect(screen.getByText("stock.reservado")).toBeInTheDocument();
     expect(screen.getByText("● conectado")).toBeInTheDocument();
+    // The SSE indicator is a live region so a screen reader announces the drop.
+    expect(screen.getByRole("status")).toHaveTextContent("● conectado");
   });
 
   it("shows disconnected when not connected", () => {
     renderLog([], false);
     expect(screen.getByText("○ desconectado")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("○ desconectado");
   });
 
   it("filters events by the search input", async () => {
