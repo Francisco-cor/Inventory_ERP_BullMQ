@@ -6,6 +6,8 @@ FROM base AS deps
 COPY package.json package-lock.json* tsconfig.base.json ./
 COPY packages/shared-types/package.json ./packages/shared-types/
 COPY packages/event-bus/package.json ./packages/event-bus/
+COPY packages/outbox-relay/package.json ./packages/outbox-relay/
+COPY packages/db/package.json ./packages/db/
 COPY packages/env/package.json ./packages/env/
 COPY packages/auth/package.json ./packages/auth/
 COPY packages/db-migrate/package.json ./packages/db-migrate/
@@ -23,6 +25,8 @@ COPY packages/logger ./packages/logger
 RUN npm run build --workspace=@erp/logger
 COPY packages/event-bus ./packages/event-bus
 RUN npm run build --workspace=packages/event-bus
+COPY packages/outbox-relay ./packages/outbox-relay
+RUN npm run build --workspace=@erp/outbox-relay
 COPY packages/env ./packages/env
 RUN npm run build --workspace=@erp/env
 COPY packages/auth ./packages/auth
@@ -31,6 +35,8 @@ COPY packages/db-migrate ./packages/db-migrate
 RUN npm run build --workspace=@erp/db-migrate
 COPY packages/resilience ./packages/resilience
 RUN npm run build --workspace=@erp/resilience
+COPY packages/db ./packages/db
+RUN npm run build --workspace=@erp/db
 COPY packages/metrics ./packages/metrics
 RUN npm run build --workspace=@erp/metrics
 COPY packages/tracing ./packages/tracing
@@ -40,6 +46,8 @@ FROM base AS prod-deps
 COPY package.json package-lock.json* tsconfig.base.json ./
 COPY packages/shared-types/package.json ./packages/shared-types/
 COPY packages/event-bus/package.json ./packages/event-bus/
+COPY packages/outbox-relay/package.json ./packages/outbox-relay/
+COPY packages/db/package.json ./packages/db/
 COPY packages/env/package.json ./packages/env/
 COPY packages/auth/package.json ./packages/auth/
 COPY packages/db-migrate/package.json ./packages/db-migrate/
@@ -61,6 +69,8 @@ COPY --from=build-shared /app/packages/shared-types/dist ./packages/shared-types
 COPY --from=build-shared /app/packages/shared-types/package.json ./packages/shared-types/
 COPY --from=build-shared /app/packages/event-bus/dist ./packages/event-bus/dist
 COPY --from=build-shared /app/packages/event-bus/package.json ./packages/event-bus/
+COPY --from=build-shared /app/packages/outbox-relay/dist ./packages/outbox-relay/dist
+COPY --from=build-shared /app/packages/outbox-relay/package.json ./packages/outbox-relay/
 COPY --from=build-shared /app/packages/env/dist ./packages/env/dist
 COPY --from=build-shared /app/packages/env/package.json ./packages/env/
 COPY --from=build-shared /app/packages/auth/dist ./packages/auth/dist
@@ -69,6 +79,8 @@ COPY --from=build-shared /app/packages/db-migrate/dist ./packages/db-migrate/dis
 COPY --from=build-shared /app/packages/db-migrate/package.json ./packages/db-migrate/
 COPY --from=build-shared /app/packages/resilience/dist ./packages/resilience/dist
 COPY --from=build-shared /app/packages/resilience/package.json ./packages/resilience/
+COPY --from=build-shared /app/packages/db/dist ./packages/db/dist
+COPY --from=build-shared /app/packages/db/package.json ./packages/db/
 COPY --from=build-shared /app/packages/logger/dist ./packages/logger/dist
 COPY --from=build-shared /app/packages/logger/package.json ./packages/logger/
 COPY --from=build-shared /app/packages/metrics/dist ./packages/metrics/dist
