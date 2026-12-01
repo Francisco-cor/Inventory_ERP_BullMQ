@@ -84,6 +84,11 @@ const BaseEnvSchema = z
     // Dependencia temporal de catálogo para validar snapshots de órdenes
     PRODUCTOS_SERVICE_URL: z.string().url().default("http://localhost:3001"),
     CATALOG_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(100).max(10000).default(1500),
+    // Espera/retry de la proyección local antes de responder 503 en POST /ordenes.
+    CATALOG_PROJECTION_WAIT_MS: z.coerce.number().int().min(0).max(60000).default(1500),
+    CATALOG_PROJECTION_RETRY_MS: z.coerce.number().int().min(25).max(10000).default(100),
+    // 0 desactiva el límite de frescura (un producto sin cambios no está obsoleto).
+    CATALOG_MAX_STALENESS_MS: z.coerce.number().int().min(0).max(86_400_000).default(0),
 
     // DB
     DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(5000),
