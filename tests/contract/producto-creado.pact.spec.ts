@@ -129,10 +129,8 @@ describe("contract — producto.creado (schema compartido + conversor real)", ()
     }
   });
 
-  // BUG CONOCIDO: a diferencia de producto.actualizado, el schema de
-  // producto.creado solo comprueba length(3), así que acepta "eur" o "EU1".
-  // Queda como fallo esperado para que el lead decida unificar el contrato.
-  it.fails("contrato: producto.creado también debería rechazar monedas no ISO-4217", () => {
+  // Ambos eventos de producto validan la moneda con la misma regla ISO-4217.
+  it("contrato: producto.creado también rechaza monedas no ISO-4217", () => {
     const payload = toProductoCreadoEvent({ ...productoRow, moneda: "eur" });
     expect(() => validateEventPayload("producto.creado", payload)).toThrow(/moneda/);
   });

@@ -9,7 +9,10 @@ export const ProductoCreadoSchema = z.object({
     sku: z.string().min(1),
     nombre: z.string().min(1),
     precio: z.number().min(0),
-    moneda: z.string().length(3).optional(),
+    moneda: z
+      .string()
+      .regex(/^[A-Z]{3}$/, "moneda debe ser un código ISO-4217 de 3 letras mayúsculas")
+      .optional(),
     unidad: z.string().optional(),
     descripcion: z.string().optional(),
     activo: z.boolean().optional(),
@@ -55,7 +58,10 @@ export const OrdenCreadaSchema = z.object({
       })
     ),
     total: z.number(),
-    moneda: z.string().length(3).optional(),
+    moneda: z
+      .string()
+      .regex(/^[A-Z]{3}$/, "moneda debe ser un código ISO-4217 de 3 letras mayúsculas")
+      .optional(),
     creadaEn: z.string(),
     actualizadaEn: z.string().optional(),
   }),
