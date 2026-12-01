@@ -23,7 +23,10 @@ discovery.docker "stack" {
 }
 
 discovery.relabel "logs" {
-	targets = []
+	// Relabel the discovery output itself (not the source's rules): a dropped
+	// target (loki/alloy) must never be read, otherwise its entries arrive with
+	// an empty label set and Loki rejects the batch with 400.
+	targets = discovery.docker.stack.targets
 
 	// Solo contenedores del stack: la red de Compose se llama
 	// `<proyecto>_erp-internal`. Así el recolector no ingiere logs de otros
@@ -73,12 +76,18 @@ discovery.relabel "logs" {
 		regex         = "(loki|alloy)"
 		action        = "drop"
 	}
+
+	// Un target sin `service` produciría un stream sin etiquetas (Loki 400).
+	rule {
+		source_labels = ["service"]
+		regex         = "^$"
+		action        = "drop"
+	}
 }
 
 loki.source.docker "stack" {
 	host             = "unix:///var/run/docker.sock"
-	targets          = discovery.docker.stack.targets
-	relabel_rules    = discovery.relabel.logs.rules
+	targets          = discovery.relabel.logs.output
 	labels           = {job = "docker"}
 	forward_to       = [loki.write.local.receiver]
 	refresh_interval = "2s"
