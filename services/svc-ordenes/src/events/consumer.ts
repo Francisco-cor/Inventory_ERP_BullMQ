@@ -8,6 +8,10 @@ import type {
 import { z } from "zod";
 import type { PoolClient } from "pg";
 import { pool, rollbackTransaction } from "../db/pool.js";
+import {
+  CANCELADA_POR_SAGA_STOCK,
+  cancelarOrdenPorStockInsuficiente,
+} from "../domain/cancellation.js";
 import { publishEvent } from "./publisher.js";
 import { eventBus } from "./bus.js";
 import type { ServiceMetrics } from "@erp/metrics";
@@ -214,18 +218,19 @@ async function onStockInsuficiente(
       return;
     }
 
-    const { rows: updated } = await client.query<{ creada_en: Date }>(
-      `UPDATE ordenes SET estado = 'cancelada', actualizada_en = NOW()
-       WHERE id = $1 AND estado = 'pendiente'
-       RETURNING creada_en`,
-      [ordenId]
-    );
+    const motivo = `Stock insuficiente para SKU ${sku}`;
+    const cancelacion = await cancelarOrdenPorStockInsuficiente(client, ordenId, motivo);
 
-    if (updated.length > 0) {
-      observeConfirmation(metrics, "cancelada", updated[0].creada_en);
+    if (cancelacion) {
+      observeConfirmation(metrics, "cancelada", cancelacion.creadaEn);
       await publishEvent(
         EVENTS.ORDEN_CANCELADA,
-        { ordenId, motivo: `Stock insuficiente para SKU ${sku}` },
+        {
+          ordenId,
+          motivo,
+          canceladaEn: cancelacion.canceladaEn.toISOString(),
+          canceladaPor: CANCELADA_POR_SAGA_STOCK,
+        },
         event.correlationId,
         client
       );
