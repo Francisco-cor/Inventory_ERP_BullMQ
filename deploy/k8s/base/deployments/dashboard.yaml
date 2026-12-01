@@ -51,7 +51,7 @@ spec:
         - name: dashboard
           # Upstream nginx image. It runs as UID 101 (nginx) with no added
           # capabilities because the container listens on 3000.
-          image: ghcr.io/example/inventory-erp/dashboard:1.0.0
+          image: ghcr.io/example/stockwright/dashboard:1.0.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

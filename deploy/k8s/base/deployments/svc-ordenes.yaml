@@ -49,7 +49,7 @@ spec:
               app.kubernetes.io/instance: inventory-erp
       containers:
         - name: svc-ordenes
-          image: ghcr.io/example/inventory-erp/svc-ordenes:1.0.0
+          image: ghcr.io/example/stockwright/svc-ordenes:1.0.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

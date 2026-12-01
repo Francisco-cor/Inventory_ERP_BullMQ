@@ -438,9 +438,9 @@ jobs:
           done
           # The base and the prod overlay must agree on the release image scheme.
           kubectl kustomize deploy/k8s/base \
-            | grep -q 'image: ghcr.io/example/inventory-erp/svc-productos:1.0.0'
+            | grep -q 'image: ghcr.io/example/stockwright/svc-productos:1.0.0'
           kubectl kustomize deploy/k8s/overlays/prod \
-            | grep -q 'image: ghcr.io/example/inventory-erp/svc-productos:1.0.0'
+            | grep -q 'image: ghcr.io/example/stockwright/svc-productos:1.0.0'
       - name: Validate with kubeconform
         run: |
           for target in base overlays/local overlays/prod; do

@@ -7,7 +7,7 @@ deployment contract, see [deployment](deployment.md). For variables and defaults
 
 ## Context
 
-Inventory ERP is a small, event-driven inventory system. It manages a product catalog, orders,
+Stockwright is a small, event-driven inventory system. It manages a product catalog, orders,
 stock reservations, low-stock alerts, and an append-oriented event log. A React dashboard shows the
 event stream, order state, and stock levels.
 

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "ERP de inventario con event sourcing y observabilidad real",
+  "description": "Stockwright — event-driven inventory and orders ERP with an outbox, sagas and real observability",
   "workspaces": [
     "packages/*",
     "services/*",

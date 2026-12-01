@@ -1,4 +1,4 @@
-# SLOs — Inventory ERP BullMQ
+# SLOs — Stockwright
 
 **Versión:** 1.1.0
 **Fecha:** 2026-11-13

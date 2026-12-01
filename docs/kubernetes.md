@@ -52,7 +52,7 @@ images: `svc-productos`, `svc-ordenes`, `svc-stock`, `svc-obs`, `svc-auth`, and 
 For a manual build, the context is always the repository root:
 
 ```bash
-REGISTRY=ghcr.io/example/inventory-erp
+REGISTRY=ghcr.io/example/stockwright
 for svc in svc-productos svc-ordenes svc-stock svc-obs svc-auth; do
   docker buildx build --platform linux/amd64 --push \
     -t "$REGISTRY/$svc:1.0.0" -f "services/$svc/Dockerfile" .
@@ -61,15 +61,15 @@ docker buildx build --platform linux/amd64 --push \
   -t "$REGISTRY/dashboard:1.0.0" -f dashboard/Dockerfile .
 ```
 
-The base references `ghcr.io/example/inventory-erp/<image>:1.0.0` placeholders. The release
+The base references `ghcr.io/example/stockwright/<image>:1.0.0` placeholders. The release
 workflow publishes `ghcr.io/<owner>/<repository>/<image>:<version>`, with the repository name
-lowercased (for example `ghcr.io/francisco-cor/inventory_erp_bullmq/svc-productos`). Replace
+lowercased (for example `ghcr.io/francisco-cor/stockwright/svc-productos`). Replace
 `example` and `inventory-erp` in the `prod` overlay (and in the base if you apply it directly),
 then pin digests before deploying:
 
 ```yaml
 images:
-  - name: ghcr.io/example/inventory-erp/svc-ordenes
+  - name: ghcr.io/example/stockwright/svc-ordenes
     newName: ghcr.io/<owner>/<repository>/svc-ordenes
     digest: sha256:...
 ```

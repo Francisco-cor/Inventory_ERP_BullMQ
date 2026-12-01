@@ -39,8 +39,8 @@ lowercase names:
 ghcr.io/<owner>/<repository>/<image>
 ```
 
-For example, `Francisco-cor/Inventory_ERP_BullMQ` becomes
-`ghcr.io/francisco-cor/inventory_erp_bullmq/svc-productos`.
+For example, `Francisco-cor/stockwright` becomes
+`ghcr.io/francisco-cor/stockwright/svc-productos`.
 
 | Image           | Dockerfile                          | Build context   |
 | --------------- | ----------------------------------- | --------------- |

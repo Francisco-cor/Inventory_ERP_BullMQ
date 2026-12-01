@@ -1,4 +1,4 @@
-# Runbook Operacional — Inventory ERP BullMQ
+# Runbook Operacional — Stockwright
 
 Procedimientos para operar el stack en producción o entornos de staging.
 Todos los comandos asumen que el stack está levantado con Docker Compose.

@@ -31,23 +31,23 @@ images:
   # ghcr.io/<owner>/<repository>/<image>:<version>. The base already carries
   # this placeholder; replace `example` and `inventory-erp` with your owner and
   # repository (lowercased) here, or pin a digest after the first release.
-  - name: ghcr.io/example/inventory-erp/svc-productos
-    newName: ghcr.io/example/inventory-erp/svc-productos
+  - name: ghcr.io/example/stockwright/svc-productos
+    newName: ghcr.io/example/stockwright/svc-productos
     newTag: "1.0.0"
-  - name: ghcr.io/example/inventory-erp/svc-ordenes
-    newName: ghcr.io/example/inventory-erp/svc-ordenes
+  - name: ghcr.io/example/stockwright/svc-ordenes
+    newName: ghcr.io/example/stockwright/svc-ordenes
     newTag: "1.0.0"
-  - name: ghcr.io/example/inventory-erp/svc-stock
-    newName: ghcr.io/example/inventory-erp/svc-stock
+  - name: ghcr.io/example/stockwright/svc-stock
+    newName: ghcr.io/example/stockwright/svc-stock
     newTag: "1.0.0"
-  - name: ghcr.io/example/inventory-erp/svc-obs
-    newName: ghcr.io/example/inventory-erp/svc-obs
+  - name: ghcr.io/example/stockwright/svc-obs
+    newName: ghcr.io/example/stockwright/svc-obs
     newTag: "1.0.0"
-  - name: ghcr.io/example/inventory-erp/svc-auth
-    newName: ghcr.io/example/inventory-erp/svc-auth
+  - name: ghcr.io/example/stockwright/svc-auth
+    newName: ghcr.io/example/stockwright/svc-auth
     newTag: "1.0.0"
-  - name: ghcr.io/example/inventory-erp/dashboard
-    newName: ghcr.io/example/inventory-erp/dashboard
+  - name: ghcr.io/example/stockwright/dashboard
+    newName: ghcr.io/example/stockwright/dashboard
     newTag: "1.0.0"
 
 patches:

@@ -30,7 +30,7 @@ tests:
             exp_annotations:
               summary: "DLQ crece en svc-ordenes (10 mensajes/5m)"
               description: "Mensajes movidos permanentemente a la DLQ en los últimos 5m. Revisar /admin/dlq y Bull Board en svc-ordenes. Posible error permanente (validación) o Redis caído."
-              runbook_url: "https://github.com/Francisco-cor/Inventory_ERP_BullMQ/blob/main/docs/runbook.md#2-dead-letter-queue-dlq"
+              runbook_url: "https://github.com/Francisco-cor/stockwright/blob/main/docs/runbook.md#2-dead-letter-queue-dlq"
 
   - name: a high pending outbox is OutboxPending, not OutboxLag
     interval: 1m
@@ -49,7 +49,7 @@ tests:
             exp_annotations:
               summary: "Outbox pendiente en svc-ordenes: 150 mensajes"
               description: "Hay más de 100 mensajes sin publicar en el outbox. Si el lag no sube, puede ser un pico de escritura; si sube, revisar el relay y Redis."
-              runbook_url: "https://github.com/Francisco-cor/Inventory_ERP_BullMQ/blob/main/docs/adr/006-outbox-pattern.md"
+              runbook_url: "https://github.com/Francisco-cor/stockwright/blob/main/docs/adr/006-outbox-pattern.md"
       - eval_time: 10m
         alertname: OutboxLag
         exp_alerts: []
@@ -71,7 +71,7 @@ tests:
             exp_annotations:
               summary: "Outbox lag en svc-ordenes: 45s"
               description: "El mensaje pendiente más antiguo supera 30s (objetivo <500ms). Revisar locks del relay, Redis y logs de outbox-relay."
-              runbook_url: "https://github.com/Francisco-cor/Inventory_ERP_BullMQ/blob/main/docs/adr/006-outbox-pattern.md"
+              runbook_url: "https://github.com/Francisco-cor/stockwright/blob/main/docs/adr/006-outbox-pattern.md"
       - eval_time: 10m
         alertname: OutboxPending
         exp_alerts: []

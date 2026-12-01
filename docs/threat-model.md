@@ -1,4 +1,4 @@
-# Threat Model — Inventory ERP BullMQ
+# Threat Model — Stockwright
 
 **Fecha:** 2026-09-01
 **Fase:** 2

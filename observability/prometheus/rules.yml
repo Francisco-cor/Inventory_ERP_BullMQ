@@ -14,7 +14,7 @@ groups:
         annotations:
           summary: "DLQ crece en {{ $labels.service }} ({{ $value }} mensajes/5m)"
           description: "Mensajes movidos permanentemente a la DLQ en los últimos 5m. Revisar /admin/dlq y Bull Board en {{ $labels.service }}. Posible error permanente (validación) o Redis caído."
-          runbook_url: "https://github.com/Francisco-cor/Inventory_ERP_BullMQ/blob/main/docs/runbook.md#2-dead-letter-queue-dlq"
+          runbook_url: "https://github.com/Francisco-cor/stockwright/blob/main/docs/runbook.md#2-dead-letter-queue-dlq"
 
       - alert: SLABreach
         expr: increase(sla_warnings_total[5m]) > 3
@@ -24,7 +24,7 @@ groups:
         annotations:
           summary: "SLA breach: {{ $value }} warnings en 5m"
           description: "Órdenes pendientes >60s. Revisar svc-obs SLA checker y latencia de BullMQ. Ver /api/v1/obs/sla/alerts"
-          runbook_url: "https://github.com/Francisco-cor/Inventory_ERP_BullMQ/blob/main/docs/runbook.md#4-sla-checker"
+          runbook_url: "https://github.com/Francisco-cor/stockwright/blob/main/docs/runbook.md#4-sla-checker"
 
       # Pendiente y lag son señales distintas: el pendiente alto puede ser un
       # pico de escritura con relay sano; el lag alto es el relay atascado.
@@ -36,7 +36,7 @@ groups:
         annotations:
           summary: "Outbox pendiente en {{ $labels.service }}: {{ $value }} mensajes"
           description: "Hay más de 100 mensajes sin publicar en el outbox. Si el lag no sube, puede ser un pico de escritura; si sube, revisar el relay y Redis."
-          runbook_url: "https://github.com/Francisco-cor/Inventory_ERP_BullMQ/blob/main/docs/adr/006-outbox-pattern.md"
+          runbook_url: "https://github.com/Francisco-cor/stockwright/blob/main/docs/adr/006-outbox-pattern.md"
 
       - alert: OutboxLag
         expr: outbox_lag_seconds > 30
@@ -46,7 +46,7 @@ groups:
         annotations:
           summary: "Outbox lag en {{ $labels.service }}: {{ $value }}s"
           description: "El mensaje pendiente más antiguo supera 30s (objetivo <500ms). Revisar locks del relay, Redis y logs de outbox-relay."
-          runbook_url: "https://github.com/Francisco-cor/Inventory_ERP_BullMQ/blob/main/docs/adr/006-outbox-pattern.md"
+          runbook_url: "https://github.com/Francisco-cor/stockwright/blob/main/docs/adr/006-outbox-pattern.md"
 
       - alert: HighHttpErrorRate
         expr: sum(rate(http_requests_total{status=~"5.."}[5m])) by (service) / sum(rate(http_requests_total[5m])) by (service) > 0.05
