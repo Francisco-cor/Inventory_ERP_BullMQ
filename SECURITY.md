@@ -81,9 +81,12 @@ Measured with the committed lockfiles on 2026-12-01:
 
 | Scope                      | Command                                   | Result                          |
 | -------------------------- | ----------------------------------------- | ------------------------------- |
-| Root workspace, production | `npm audit --omit=dev`                    | 5 moderate, 0 high, 0 critical  |
-| Root workspace, full tree  | `npm audit`                               | 10 moderate, 0 high, 0 critical |
+| Root workspace, production | `npm audit --omit=dev`                    | 7 moderate, 0 high, 0 critical  |
+| Root workspace, full tree  | `npm audit`                               | 12 moderate, 0 high, 0 critical |
 | Dashboard, production      | `npm --prefix dashboard audit --omit=dev` | 2 moderate, 0 high, 0 critical  |
+
+Counts are a point-in-time snapshot of the public advisory database (2026-12-01); the registry can
+add or change findings between runs.
 
 - The root production findings are `gaxios`/`gcp-metadata`/`rimraf` in the OpenTelemetry GCP
   resource detector and `glob`/`minimatch` under the Bull Board static-file plugin. The full tree

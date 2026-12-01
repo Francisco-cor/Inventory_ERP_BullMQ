@@ -23,16 +23,17 @@ npm run build:packages   # orden de dependencias
 npm run test:unit
 
 # Por servicio
-npm run test:unit --workspace=@erp/svc-ordenes    # 37 tests / 8 archivos
-npm run test:unit --workspace=@erp/svc-productos  # 15 tests / 2 archivos
-npm run test:unit --workspace=@erp/svc-stock      #  4 tests / 1 archivo
-npm run test:unit --workspace=@erp/svc-obs        #  3 tests / 1 archivo
+npm run test:unit --workspace=@erp/svc-ordenes    # 105 tests / 18 archivos
+npm run test:unit --workspace=@erp/svc-productos  #  40 tests /  6 archivos
+npm run test:unit --workspace=@erp/svc-stock      #  20 tests /  4 archivos
+npm run test:unit --workspace=@erp/svc-obs        #   9 tests /  3 archivos
+npm run test:unit --workspace=@erp/svc-auth       #  12 tests /  2 archivos
 
-# Contract (7 tests, sin broker Pact)
+# Contract (21 tests, sin broker Pact)
 npm --workspace=@erp/contract-tests test
 ```
 
-Total actual: **59 unit tests + 7 contract tests = 66**, sin `skip` ni `todo`.
+Total actual: **186 unit tests + 21 contract tests = 207**, sin `skip` ni `todo`.
 
 ### Coverage
 
@@ -44,12 +45,8 @@ npm run test:unit --workspace=@erp/svc-ordenes -- --coverage
 npm run test:unit --workspace=@erp/svc-stock -- --coverage
 npm run test:unit --workspace=@erp/svc-obs -- --coverage
 
-# svc-productos: el único hueco es la rama `unidad === null` de
-# src/domain/producto-event.ts. Otra rama añadirá ese test; mientras tanto el
-# CI baja SOLO branches a 75 (el resto sigue en 80). Al añadir el test, quitar
-# el override y volver a 80.
-npm run test:unit --workspace=@erp/svc-productos -- --coverage \
-  --coverage.thresholds.branches=75
+npm run test:unit --workspace=@erp/svc-productos -- --coverage
+npm run test:unit --workspace=@erp/svc-auth -- --coverage
 ```
 
 ---
@@ -58,27 +55,30 @@ npm run test:unit --workspace=@erp/svc-productos -- --coverage \
 
 **Qué:** idempotencia transaccional, `SAVEPOINT`, `FOR UPDATE`, `SKIP LOCKED` y outbox.
 
-**Dónde:** `services/*/test/integration/consumer.spec.ts`.
+**Dónde:** `services/*/test/integration/*.spec.ts`.
 
 ```bash
 docker ps   # el daemon debe responder
 
-npm run test:integration --workspace=@erp/svc-ordenes    # 3 tests
-npm run test:integration --workspace=@erp/svc-stock      # 3 tests
-npm run test:integration --workspace=@erp/svc-productos  # 2 tests
+npm run test:integration --workspace=@erp/svc-ordenes    # 13 tests / 4 archivos
+npm run test:integration --workspace=@erp/svc-stock      # 10 tests / 4 archivos
+npm run test:integration --workspace=@erp/svc-productos  #  4 tests / 2 archivos
+npm run test:integration --workspace=@erp/svc-obs        #  1 test  / 1 archivo
 ```
 
-Total actual: **8 tests**. No hay `skip` condicional: si Docker no está disponible,
-testcontainers falla; no se marca el test como pasado. `svc-obs` no tiene
-`test/integration`; su consumer, SSE y checker se cubren en E2E y en los tests de política.
+Total actual: **28 tests**. No hay `skip` condicional: si Docker no está disponible,
+testcontainers falla; no se marca el test como pasado. Cubren idempotencia transaccional,
+`SAVEPOINT`, `FOR UPDATE`, `SKIP LOCKED`, retención real con migraciones, propagación de
+`ERP_CURRENCY` y el bypass `ALLOW_DEV_AUTH`.
 
 ---
 
 ## 3. E2E (Jest + Supertest, Docker)
 
-**Qué:** flujo feliz, stock insuficiente, `Idempotency-Key` y health.
+**Qué:** flujo feliz, stock insuficiente con auditoría de cancelación, guardia de
+resolución de alertas, autenticación, `Idempotency-Key`, ciclo de envío y health.
 
-**Dónde:** `tests/e2e/flow.test.ts` (3 `describe`, **13 tests**).
+**Dónde:** `tests/e2e/flow.test.ts` (6 `describe`, **21 tests**).
 
 ```bash
 export ADMIN_API_KEY="$(openssl rand -hex 32)"
@@ -120,7 +120,23 @@ Para la carga completa (50/100 VUs) sube el límite de nginx o ejecuta k6 manual
 
 ---
 
-## 5. CI (`.github/workflows/ci.yml`)
+## 5. Chaos (Docker, manual)
+
+**Qué:** caída del servicio de stock a mitad de saga (`kill-stock.sh`) y caída de Redis
+(`kill-redis.sh`). Verifican que los procesos sobreviven al evento `error` de BullMQ, que
+`/health/ready` degrada a 503 y que la recuperación no duplica efectos.
+
+```bash
+bash tests/chaos/kill-stock.sh   # o make chaos
+bash tests/chaos/kill-redis.sh
+```
+
+Requieren el stack levantado y las imágenes construidas. El segundo detecta el proyecto Compose
+por labels y restaura Redis con un `trap` aunque el test falle.
+
+---
+
+## 6. CI (`.github/workflows/ci.yml`)
 
 9 jobs, Node 22, acciones fijadas por SHA, `permissions: contents: read` y
 `concurrency` con cancelación:
@@ -151,22 +167,22 @@ make compose-check
 
 ---
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
-| Síntoma                              | Causa probable                                | Fix                                                                     |
-| ------------------------------------ | --------------------------------------------- | ----------------------------------------------------------------------- |
-| `Failed to resolve entry @erp/*`     | Paquetes sin `dist`                           | `npm run build:packages`                                                |
-| `PostgreSqlContainer` timeout        | Docker no disponible                          | Arrancar Docker; `docker ps` debe responder                             |
-| `waitForSseEvent timed out`          | svc-obs no recibe eventos / Redis caído       | `docker compose logs svc-obs redis`; probar `/api/v1/obs/events/stream` |
-| E2E 401/403                          | `ERP_API_KEY` no coincide con `ADMIN_API_KEY` | Exportar la misma clave antes de `docker compose up`                    |
-| `coverage branches` en svc-productos | Falta el test de `unidad === null`            | Añadir el test y quitar el override `branches=75` del CI                |
+| Síntoma                          | Causa probable                                | Fix                                                                     |
+| -------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------- |
+| `Failed to resolve entry @erp/*` | Paquetes sin `dist`                           | `npm run build:packages`                                                |
+| `PostgreSqlContainer` timeout    | Docker no disponible                          | Arrancar Docker; `docker ps` debe responder                             |
+| `waitForSseEvent timed out`      | svc-obs no recibe eventos / Redis caído       | `docker compose logs svc-obs redis`; probar `/api/v1/obs/events/stream` |
+| E2E 401/403                      | `ERP_API_KEY` no coincide con `ADMIN_API_KEY` | Exportar la misma clave antes de `docker compose up`                    |
+| `coverage` por debajo del umbral | Código nuevo sin spec en ese servicio         | Añadir el spec; todos los servicios exigen 80                           |
 
 ---
 
-## 7. Referencias
+## 8. Referencias
 
 - `services/*/vitest.config.ts`, `services/*/src/**/*.spec.ts`
-- `services/*/test/integration/consumer.spec.ts`
+- `services/*/test/integration/*.spec.ts`, `tests/chaos/*.sh`
 - `tests/contract/producto-creado.pact.spec.ts`
 - `tests/e2e/flow.test.ts`, `tests/load/*.js`
 - `.github/workflows/ci.yml`, `docs/adr/010-estrategia-testing.md`
