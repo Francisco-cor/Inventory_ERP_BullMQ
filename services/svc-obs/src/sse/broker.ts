@@ -155,11 +155,6 @@ export async function broadcast(eventType: string, data: unknown): Promise<void>
   localBroadcast(eventType, data);
 }
 
-/** Sync variant for call sites que no esperan (compat) — no usar en nuevo código */
-export function broadcastSync(eventType: string, data: unknown): void {
-  void broadcast(eventType, data).catch(() => void 0);
-}
-
 export function clientCount(): number {
   return clients.size;
 }
