@@ -92,8 +92,8 @@ Measured with the committed lockfiles on 2026-12-01:
 - The dashboard findings are `react-router` and `react-router-dom`; the dashboard has its own
   lockfile and is audited separately.
 - CI runs `npm audit --omit=dev --audit-level=critical` for the root workspace and for the
-  dashboard, and an informational full-tree audit. A moderate advisory is recorded here and does
-  not block a pull request; a high or critical finding does.
+  dashboard. A moderate advisory is recorded here and does not block a pull request; a high or
+  critical finding does.
 - Dependabot covers the root npm workspace, the dashboard, GitHub Actions, and Docker base images.
   CI installs from `package-lock.json`; the release workflow emits BuildKit provenance and SBOM
   attestations; CodeQL runs on push, pull request, and a weekly schedule.

@@ -78,7 +78,7 @@ The full model is described in [ADR 012](adr/012-auth-tls.md) and [SECURITY.md](
 | `SESSION_COOKIE_SECURE` | `true` in production | No                             | `true` or `false`. Keep `true` when nginx terminates TLS.                                                                                                 |
 | `AUTH_USERS`            | empty                | For dashboard login            | JSON array of `{ "username", "role", "passwordHash" }`. Empty disables dashboard login.                                                                   |
 | `CORS_ORIGIN`           | empty                | No                             | Comma-separated origins. Empty means no CORS in production and permissive CORS in development. Same-origin dashboard traffic does not need it.            |
-| `ALLOW_DEV_AUTH`        | `false`              | No (must stay `false`)         | Explicit development-only auth bypass. It is only honoured with `NODE_ENV=development`; production startup rejects it. The dev overlay sets it to `true`. |
+| `ALLOW_DEV_AUTH`        | `false`              | No (must stay `false`)         | Explicit development-only auth bypass. It is only honoured with `NODE_ENV=development`; keep it `false` in production. The dev overlay sets it to `true`. |
 
 ### API keys
 
