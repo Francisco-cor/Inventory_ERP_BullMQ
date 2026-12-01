@@ -1,8 +1,17 @@
 import { createMetrics, startMetricsUpdater } from "@erp/metrics";
 import { describe, expect, it } from "vitest";
 
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+async function waitFor(
+  predicate: () => Promise<boolean>,
+  timeoutMs = 3_000,
+  stepMs = 20
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, stepMs));
+  }
+  throw new Error(`condition not met within ${timeoutMs}ms`);
 }
 
 describe("startMetricsUpdater outbox getters", () => {
@@ -20,7 +29,11 @@ describe("startMetricsUpdater outbox getters", () => {
     );
 
     try {
-      await wait(60);
+      await waitFor(async () =>
+        /outbox_metrics_scrape_failed_total\{[^}]*metric="outbox_lag"[^}]*\} [1-9]/.test(
+          await metrics.registry.metrics()
+        )
+      );
     } finally {
       clearInterval(timer);
     }
@@ -50,7 +63,9 @@ describe("startMetricsUpdater outbox getters", () => {
     );
 
     try {
-      await wait(60);
+      await waitFor(async () =>
+        /outbox_pending\{service="svc-metrics-success"\} 7/.test(await metrics.registry.metrics())
+      );
     } finally {
       clearInterval(timer);
     }
