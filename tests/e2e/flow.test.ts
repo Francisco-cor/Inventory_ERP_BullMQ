@@ -47,6 +47,16 @@ function apiGet(path: string) {
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
+// Single-currency deployment: the stack is configured with one ISO-4217 code.
+// When the runner exports ERP_CURRENCY we assert the exact configured value;
+// otherwise we still require a well-formed code and product/order agreement.
+const CONFIGURED_CURRENCY = process.env.ERP_CURRENCY?.trim().toUpperCase();
+
+function expectConfiguredCurrency(value: unknown): void {
+  expect(typeof value).toBe("string");
+  expect(value).toMatch(/^[A-Z]{3}$/);
+  if (CONFIGURED_CURRENCY) expect(value).toBe(CONFIGURED_CURRENCY);
+}
 
 async function poll<T>(
   fn: () => Promise<T | null>,
@@ -227,6 +237,7 @@ describe("ERP — full order flow", () => {
 
     expect(res.body.data).toHaveProperty("id");
     expect(res.body.data.sku).toBe(SKU);
+    expectConfiguredCurrency(res.body.data.moneda);
     productoId = res.body.data.id;
   });
 
@@ -271,6 +282,7 @@ describe("ERP — full order flow", () => {
 
     expect(res.body.data).toHaveProperty("id");
     expect(res.body.data.estado).toBe("pendiente");
+    expectConfiguredCurrency(res.body.data.moneda);
     ordenId = res.body.data.id;
   });
 
@@ -352,6 +364,11 @@ describe("ERP — insufficient stock flow", () => {
 
     const res = await apiGet(`/api/v1/ordenes/${ordenId}`).expect(200);
     expect(res.body.data.estado).toBe("cancelada");
+    // (a) La cancelación de la saga deja auditoría visible por HTTP.
+    expect(res.body.data.canceladaEn).toBeDefined();
+    expect(typeof res.body.data.canceladaEn).toBe("string");
+    expect(res.body.data.motivoCancelacion).toMatch(/^Stock insuficiente para SKU /);
+    expect(res.body.data.canceladaPor).toBe("sistema:saga-stock");
   });
 
   test("4. svc-obs recorded stock.insuficiente associated with this order", async () => {
@@ -373,6 +390,68 @@ describe("ERP — insufficient stock flow", () => {
       (payload) => payloadOrdenId(payload) === ordenId
     );
     expect(cancelada).toBeDefined();
+  });
+});
+
+// ── Alert resolution guard ─────────────────────────────────────────────────────
+describe("ERP — alert resolution guard", () => {
+  const SKU = `E2E-ALERT-${Date.now()}`;
+  // El umbral lo configura el stack; se puede ajustar por entorno. Se deja el
+  // stock por debajo del umbral para que el consumidor cree la alerta.
+  const STOCK_THRESHOLD = Number.parseInt(process.env.STOCK_ALERTA_UMBRAL ?? "10", 10);
+  const STOCK_INICIAL =
+    Number.isInteger(STOCK_THRESHOLD) && STOCK_THRESHOLD > 1 ? STOCK_THRESHOLD - 1 : 1;
+  let productoId: string;
+
+  test("1. setup product with stock below the alert threshold", async () => {
+    const product = await api
+      .post("/api/v1/productos")
+      .set("X-Api-Key", API_KEY)
+      .send({ sku: SKU, nombre: "Alerta E2E", precio: 5, unidad: "pza" })
+      .expect(201);
+    productoId = product.body.data.id;
+
+    await poll(async () => {
+      const res = await apiGet(`/api/v1/stock/${productoId}`);
+      return res.status === 200 ? true : null;
+    });
+
+    await api
+      .post(`/api/v1/stock/${productoId}/ajustar`)
+      .set("X-Api-Key", API_KEY)
+      .send({ delta: STOCK_INICIAL, motivo: "alerta E2E" })
+      .expect(200);
+  });
+
+  test("2. resolving the alert while stock is still low returns 409", async () => {
+    const alerta = await poll(async () => {
+      const res = await apiGet("/api/v1/stock/alertas").query({ resuelta: false }).expect(200);
+      const rows = res.body.data as Array<{ id: string; productoId: string; resuelta: boolean }>;
+      return rows.find((row) => row.productoId === productoId) ?? null;
+    });
+
+    const res = await api
+      .patch(`/api/v1/stock/alertas/${alerta.id}/resolver`)
+      .set("X-Api-Key", API_KEY)
+      .expect(409);
+    expect(res.body.message).toMatch(/sigue por debajo del umbral/);
+
+    const stillOpen = await apiGet("/api/v1/stock/alertas").query({ resuelta: false }).expect(200);
+    const rows = stillOpen.body.data as Array<{ id: string; productoId: string }>;
+    expect(rows.some((row) => row.id === alerta.id)).toBe(true);
+  });
+});
+
+// ── Auth edge ──────────────────────────────────────────────────────────────────
+describe("ERP — authentication edge", () => {
+  test("requests without X-Api-Key receive 401 (production stack)", async () => {
+    await api.get("/api/v1/productos").expect(401);
+    await api.get("/api/v1/ordenes").expect(401);
+    await api
+      .post("/api/v1/productos")
+      .send({ sku: `E2E-NOAUTH-${Date.now()}`, nombre: "Sin auth", precio: 1 })
+      .expect(401);
+    await api.post("/api/v1/ordenes").send({ lineas: [] }).expect(401);
   });
 });
 
@@ -467,7 +546,7 @@ describe("ERP — shipment lifecycle", () => {
       .send({ sku: SKU, nombre: "Shipment Lifecycle", precio: 12.5, unidad: "pza" })
       .expect(201);
     productoId = product.body.data.id;
-    expect(product.body.data.moneda).toBeDefined();
+    expectConfiguredCurrency(product.body.data.moneda);
 
     await poll(async () => {
       const res = await apiGet(`/api/v1/stock/${productoId}`);
@@ -489,7 +568,8 @@ describe("ERP — shipment lifecycle", () => {
     ordenId = order.body.data.id;
     expect(order.body.data).toHaveProperty("creadaEn");
     expect(order.body.data.total).toBe(37.5);
-    expect(order.body.data.moneda).toBeDefined();
+    expectConfiguredCurrency(order.body.data.moneda);
+    expect(order.body.data.moneda).toBe(product.body.data.moneda);
 
     await waitForSseEvent(SSE_URL, sseEventWith("orden.confirmada", "ordenId", ordenId), 30_000);
     const reserved = await poll(async () => {

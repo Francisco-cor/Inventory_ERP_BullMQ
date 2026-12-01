@@ -105,6 +105,38 @@ describe("contract — producto.creado (schema compartido + conversor real)", ()
     expect(payload.actualizadoEn).toBe("2026-01-02T00:00:00.000Z");
   });
 
+  it("contrato: producto.actualizado propaga la moneda vigente de la fila", () => {
+    const payload = toProductoActualizadoEvent(
+      productoRow.id,
+      { precio: 109.99 },
+      "2026-01-02T00:00:00.000Z",
+      "MXN"
+    );
+
+    expect(payload.cambios).toMatchObject({ precio: 109.99, moneda: "MXN" });
+    expect(() => validateEventPayload("producto.actualizado", payload)).not.toThrow();
+  });
+
+  it("contrato: producto.actualizado rechaza una moneda inválida", () => {
+    for (const moneda of ["EURO", "eur", "MXN ", 978]) {
+      expect(() =>
+        validateEventPayload("producto.actualizado", {
+          productoId: productoRow.id,
+          cambios: { moneda },
+          actualizadoEn: "2026-01-02T00:00:00.000Z",
+        })
+      ).toThrow(/moneda/);
+    }
+  });
+
+  // BUG CONOCIDO: a diferencia de producto.actualizado, el schema de
+  // producto.creado solo comprueba length(3), así que acepta "eur" o "EU1".
+  // Queda como fallo esperado para que el lead decida unificar el contrato.
+  it.fails("contrato: producto.creado también debería rechazar monedas no ISO-4217", () => {
+    const payload = toProductoCreadoEvent({ ...productoRow, moneda: "eur" });
+    expect(() => validateEventPayload("producto.creado", payload)).toThrow(/moneda/);
+  });
+
   it("contrato: producto.eliminado incluye el timestamp del productor", () => {
     const payload = toProductoEliminadoEvent(productoRow.id, "2026-01-03T00:00:00.000Z");
 
