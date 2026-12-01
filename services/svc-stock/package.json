@@ -11,11 +11,11 @@
     "migrate": "tsx src/db/migrate-cli.ts",
     "type-check": "tsc -b",
     "lint": "eslint src --max-warnings=0",
-    "test": "vitest run src/domain",
+    "test": "vitest run src",
     "seed": "tsx src/seed.ts",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage src/domain",
-    "test:unit": "vitest run src/domain",
+    "test:coverage": "vitest run --coverage src",
+    "test:unit": "vitest run src",
     "test:integration": "vitest run test/integration"
   },
   "dependencies": {
