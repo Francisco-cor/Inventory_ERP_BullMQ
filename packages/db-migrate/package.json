@@ -13,13 +13,15 @@
   },
   "scripts": {
     "build": "tsc -b",
-    "type-check": "tsc -b"
+    "type-check": "tsc -b",
+    "test:unit": "vitest run src"
   },
   "dependencies": {
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "typescript": "^5.7.0"
+    "typescript": "^5.7.0",
+    "vitest": "^4.1.11"
   }
 }
