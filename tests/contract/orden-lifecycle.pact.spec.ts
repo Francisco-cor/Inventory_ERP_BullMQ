@@ -64,6 +64,34 @@ describe("order lifecycle event contracts", () => {
     expect(eventSchemas["orden.entregada"]).toBeDefined();
   });
 
+  it("accepts orden.cancelada with the cancellation audit fields", () => {
+    const payload = {
+      ordenId,
+      motivo: "Stock insuficiente para SKU SKU-1",
+      canceladaEn: "2026-01-01T13:00:00.000Z",
+      canceladaPor: "sistema:saga-stock",
+    };
+    expect(() => validateEventPayload("orden.cancelada", payload)).not.toThrow();
+    expect(eventSchemas["orden.cancelada"]).toBeDefined();
+  });
+
+  it("accepts orden.cancelada without optional audit fields (backward compatible)", () => {
+    expect(() => validateEventPayload("orden.cancelada", { ordenId })).not.toThrow();
+  });
+
+  it("rejects orden.cancelada with an invalid ordenId or audit types", () => {
+    expect(() =>
+      validateEventPayload("orden.cancelada", { ordenId: "not-a-uuid", canceladaEn: "2026-01-01" })
+    ).toThrow();
+    expect(() =>
+      validateEventPayload("orden.cancelada", {
+        ordenId,
+        canceladaEn: 1_767_268_800,
+        canceladaPor: "sistema:saga-stock",
+      })
+    ).toThrow();
+  });
+
   it("exposes stock consumption and alert resolution contracts", () => {
     expect(() =>
       validateEventPayload("stock.consumido", {
