@@ -1,7 +1,13 @@
+import type { CircuitBreaker } from "@erp/resilience";
 import type pg from "pg";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-let poolModule: typeof import("./pool.js");
+let poolModule: {
+  dbBreaker: CircuitBreaker;
+  pool: { query: (sql: string) => Promise<unknown> };
+  rollbackTransaction: (client: pg.PoolClient, cause?: unknown) => Promise<void>;
+  withIdempotentRelease: (client: pg.PoolClient) => pg.PoolClient;
+};
 
 beforeAll(async () => {
   // El módulo valida el entorno y crea (sin conectar) el Pool real al importar.

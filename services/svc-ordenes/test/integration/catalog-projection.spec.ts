@@ -1,3 +1,4 @@
+import "./test-env.js";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
