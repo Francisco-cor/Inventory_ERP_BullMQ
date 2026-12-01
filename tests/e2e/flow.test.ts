@@ -396,6 +396,11 @@ describe("ERP — insufficient stock flow", () => {
 // ── Alert resolution guard ─────────────────────────────────────────────────────
 describe("ERP — alert resolution guard", () => {
   const SKU = `E2E-ALERT-${Date.now()}`;
+  // El umbral lo configura el stack; se puede ajustar por entorno. Se deja el
+  // stock por debajo del umbral para que el consumidor cree la alerta.
+  const STOCK_THRESHOLD = Number.parseInt(process.env.STOCK_ALERTA_UMBRAL ?? "10", 10);
+  const STOCK_INICIAL =
+    Number.isInteger(STOCK_THRESHOLD) && STOCK_THRESHOLD > 1 ? STOCK_THRESHOLD - 1 : 1;
   let productoId: string;
 
   test("1. setup product with stock below the alert threshold", async () => {
@@ -411,11 +416,10 @@ describe("ERP — alert resolution guard", () => {
       return res.status === 200 ? true : null;
     });
 
-    // El umbral por defecto es 10; 5 deja la alerta activa (stock_bajo).
     await api
       .post(`/api/v1/stock/${productoId}/ajustar`)
       .set("X-Api-Key", API_KEY)
-      .send({ delta: 5, motivo: "alerta E2E" })
+      .send({ delta: STOCK_INICIAL, motivo: "alerta E2E" })
       .expect(200);
   });
 
