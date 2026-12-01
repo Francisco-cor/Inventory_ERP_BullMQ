@@ -230,3 +230,28 @@ export async function waitForWithJitter(
     factor: 1.8,
   });
 }
+
+/**
+ * Acota una promesa con un límite de tiempo. Los probes de salud lo usan para
+ * responder 503 en cuanto una dependencia deja de contestar, en lugar de colgar
+ * el request hasta que nginx corte con 504. El loser de la carrera queda
+ * observado por `Promise.race`, así que un rechazo tardío no genera un
+ * unhandled rejection.
+ */
+export async function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  label = "operation"
+): Promise<T> {
+  if (!Number.isFinite(ms) || ms <= 0) return promise;
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}

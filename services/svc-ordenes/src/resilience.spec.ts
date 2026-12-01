@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { CircuitBreaker, CircuitOpenError, isInfrastructureFailure } from "@erp/resilience";
+import {
+  CircuitBreaker,
+  CircuitOpenError,
+  isInfrastructureFailure,
+  withTimeout,
+} from "@erp/resilience";
 
 function errorWithCode(code: string, message = code): Error & { code: string } {
   return Object.assign(new Error(message), { code });
@@ -86,5 +91,26 @@ describe("database breaker failure policy", () => {
     }
 
     expect(breaker.getState()).toBe("closed");
+  });
+});
+
+describe("withTimeout", () => {
+  it("resolves a fast operation", async () => {
+    await expect(withTimeout(Promise.resolve("ok"), 100)).resolves.toBe("ok");
+  });
+
+  it("rejects with the label when the operation does not settle", async () => {
+    const never = new Promise<string>(() => {});
+    await expect(withTimeout(never, 10, "redis readiness")).rejects.toThrow(
+      "redis readiness timed out after 10ms"
+    );
+  });
+
+  it("keeps the original rejection when it settles first", async () => {
+    await expect(withTimeout(Promise.reject(new Error("boom")), 100)).rejects.toThrow("boom");
+  });
+
+  it("does not add a timeout when ms is not positive", async () => {
+    await expect(withTimeout(Promise.resolve(1), 0)).resolves.toBe(1);
   });
 });

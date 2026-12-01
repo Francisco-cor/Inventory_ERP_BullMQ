@@ -3,6 +3,11 @@ import { pool, getPoolMetrics } from "../db/pool.js";
 import { eventBus } from "../events/bus.js";
 import { clientCount, getSseAdapter } from "../sse/broker.js";
 import { isShuttingDown } from "../state.js";
+import { withTimeout } from "@erp/resilience";
+
+// Un probe no debe colgarse hasta el timeout de nginx (504): con 1s
+// la dependencia caída se reporta como 503 de inmediato.
+const PROBE_TIMEOUT_MS = 1_000;
 
 const SERVICE_URLS: Record<string, string> = {
   "svc-productos": process.env.PRODUCTOS_HEALTH_URL ?? "http://svc-productos:3001/health",
@@ -58,12 +63,10 @@ export async function aggregateHealthRoutes(app: FastifyInstance): Promise<void>
     const start = Date.now();
 
     // Self checks promise
-    const selfDb = pool
-      .query("SELECT 1")
+    const selfDb = withTimeout(pool.query("SELECT 1"), PROBE_TIMEOUT_MS, "db probe")
       .then(() => "ok")
       .catch(() => "error");
-    const selfRedis = eventBus
-      .ping()
+    const selfRedis = withTimeout(eventBus.ping(), PROBE_TIMEOUT_MS, "redis probe")
       .then(() => "ok")
       .catch(() => "error");
 
@@ -126,12 +129,12 @@ export async function aggregateHealthRoutes(app: FastifyInstance): Promise<void>
   app.get("/health/ready", async (_req, reply) => {
     if (isShuttingDown) return reply.status(503).send({ status: "draining", isShuttingDown: true });
     try {
-      await pool.query("SELECT 1");
+      await withTimeout(pool.query("SELECT 1"), PROBE_TIMEOUT_MS, "db probe");
     } catch {
       return reply.status(503).send({ status: "error", reason: "db" });
     }
     try {
-      await eventBus.ping();
+      await withTimeout(eventBus.ping(), PROBE_TIMEOUT_MS, "redis probe");
     } catch {
       return reply.status(503).send({ status: "error", reason: "redis" });
     }

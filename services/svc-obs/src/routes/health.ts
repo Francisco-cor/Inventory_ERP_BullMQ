@@ -2,6 +2,11 @@ import type { FastifyInstance } from "fastify";
 import { pool, getPoolMetrics } from "../db/pool.js";
 import { clientCount } from "../sse/broker.js";
 import { eventBus } from "../events/bus.js";
+import { withTimeout } from "@erp/resilience";
+
+// Un probe no debe colgarse hasta el timeout de nginx (504): con 1s
+// la dependencia caída se reporta como 503 de inmediato.
+const PROBE_TIMEOUT_MS = 1_000;
 
 export async function healthRoutes(app: FastifyInstance): Promise<void> {
   app.get(
@@ -43,12 +48,12 @@ export async function healthRoutes(app: FastifyInstance): Promise<void> {
       let redisStatus = "ok";
       let outboxPending = 0;
       try {
-        await pool.query("SELECT 1");
+        await withTimeout(pool.query("SELECT 1"), PROBE_TIMEOUT_MS, "db probe");
       } catch {
         dbStatus = "error";
       }
       try {
-        await eventBus.ping();
+        await withTimeout(eventBus.ping(), PROBE_TIMEOUT_MS, "redis probe");
       } catch {
         redisStatus = "error";
       }
