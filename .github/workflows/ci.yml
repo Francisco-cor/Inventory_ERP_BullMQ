@@ -186,12 +186,21 @@ jobs:
             exit 1
           }
           # Every Redis consumer receives the password (and Redis requires it).
+          # Parse the rendered config instead of grepping a fixed number of
+          # lines: the environment block grows over time and a line-window
+          # assertion silently stops finding the variable.
           for svc in svc-productos svc-ordenes svc-stock svc-obs; do
-            "${prod[@]}" config | grep -A20 "^  $svc:" | grep -q 'REDIS_PASSWORD: ci-check-redis-password' || {
-              echo "$svc no recibe REDIS_PASSWORD"
+            "${prod[@]}" config --format json \
+              | jq -e --arg svc "$svc" '.services[$svc].environment.REDIS_PASSWORD == "ci-check-redis-password"' >/dev/null || {
+                echo "$svc no recibe REDIS_PASSWORD"
+                exit 1
+              }
+          done
+          "${prod[@]}" config --format json \
+            | jq -e '.services.redis.environment.REDIS_PASSWORD == "ci-check-redis-password"' >/dev/null || {
+              echo "redis no exige REDIS_PASSWORD"
               exit 1
             }
-          done
       - name: Validate documented env contract
         run: node scripts/check-env-contract.mjs
       - name: Validate Grafana provisioning and dashboards
