@@ -19,7 +19,7 @@ import {
   removeExpiredIdempotencyKey,
   saveIdempotent,
 } from "../plugins/idempotency.js";
-import { tipoAlertaStock } from "../domain/stock-policy.js";
+import { ajusteDesbordaInteger, tipoAlertaStock } from "../domain/stock-policy.js";
 
 const STOCK_UMBRAL = Number(process.env.STOCK_ALERTA_UMBRAL ?? 10);
 
@@ -256,6 +256,17 @@ export async function stockRoutes(app: FastifyInstance) {
             error: "Conflict",
             message: `El ajuste resultaría en stock negativo (actual: ${rows[0].disponible}, delta: ${delta})`,
             statusCode: 409,
+            timestamp: new Date().toISOString(),
+          });
+        }
+        if (ajusteDesbordaInteger(rows[0].disponible, delta)) {
+          await rollbackTransaction(client);
+          return reply.status(400).send({
+            error: "ValidationError",
+            message:
+              `El ajuste desborda el máximo entero de stock (máximo 2147483647, ` +
+              `actual: ${rows[0].disponible}, delta: ${delta})`,
+            statusCode: 400,
             timestamp: new Date().toISOString(),
           });
         }

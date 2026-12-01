@@ -32,3 +32,14 @@ export function tipoAlertaStock(disponible: number, umbral: number): StockAlertT
   if (disponible >= umbral) return null;
   return disponible === 0 ? "stock_agotado" : "stock_bajo";
 }
+
+/** Máximo de un `INTEGER` de PostgreSQL (columna `stock.disponible`). */
+export const MAX_DISPONIBLE_INTEGER = 2_147_483_647;
+
+/**
+ * `true` cuando el ajuste desbordaría la columna. Se comprueba antes del
+ * UPDATE para devolver 400 en lugar de un 500 con la transacción revertida.
+ */
+export function ajusteDesbordaInteger(actual: number, delta: number): boolean {
+  return actual + delta > MAX_DISPONIBLE_INTEGER;
+}
