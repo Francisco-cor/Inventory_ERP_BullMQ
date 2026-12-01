@@ -75,13 +75,25 @@ Out of scope:
 - PostgreSQL and Redis are not published publicly in the base stack. The Redis and database ports
   are bound to `127.0.0.1`.
 
-## Dependency posture (2026-11-29)
+## Dependency posture (2026-12-01)
 
-- `npm audit --omit=dev` reports **no high or critical** findings. Five moderate findings remain:
-  `gaxios`/`gcp-metadata`/`rimraf` in the OpenTelemetry GCP resource detector, and
-  `glob`/`minimatch` under the Bull Board static-file plugin.
-- The full tree, including dev dependencies, also has **no high or critical** findings. Ten moderate
-  findings remain, mostly in Testcontainers' archiver chain and the same glob/minimatch pair.
+Measured with the committed lockfiles on 2026-12-01:
+
+| Scope                      | Command                                   | Result                          |
+| -------------------------- | ----------------------------------------- | ------------------------------- |
+| Root workspace, production | `npm audit --omit=dev`                    | 5 moderate, 0 high, 0 critical  |
+| Root workspace, full tree  | `npm audit`                               | 10 moderate, 0 high, 0 critical |
+| Dashboard, production      | `npm --prefix dashboard audit --omit=dev` | 2 moderate, 0 high, 0 critical  |
+
+- The root production findings are `gaxios`/`gcp-metadata`/`rimraf` in the OpenTelemetry GCP
+  resource detector and `glob`/`minimatch` under the Bull Board static-file plugin. The full tree
+  adds the Testcontainers archiver chain (`archiver`, `archiver-utils`, `zip-stream`) and
+  `@testcontainers/postgresql`, which are development-only.
+- The dashboard findings are `react-router` and `react-router-dom`; the dashboard has its own
+  lockfile and is audited separately.
+- CI runs `npm audit --omit=dev --audit-level=critical` for the root workspace and for the
+  dashboard, and an informational full-tree audit. A moderate advisory is recorded here and does
+  not block a pull request; a high or critical finding does.
 - Dependabot covers the root npm workspace, the dashboard, GitHub Actions, and Docker base images.
   CI installs from `package-lock.json`; the release workflow emits BuildKit provenance and SBOM
   attestations; CodeQL runs on push, pull request, and a weekly schedule.
@@ -117,7 +129,8 @@ These are documented gaps, not surprises:
 - Keep PostgreSQL and Redis on a private network. Require Redis authentication.
 - Store secrets in a secret manager or a file referenced by `*_FILE`; do not bake them into images.
 - Scrape `/metrics` internally. Do not publish it.
-- Run `npm audit --omit=dev --audit-level=high` and review the result before a release.
+- Run `npm audit --omit=dev` in the root and in `dashboard/`, and review the moderate findings before
+  a release. CI fails on high or critical findings only.
 - Back up the databases and test a restore.
 - Monitor the DLQ and the outbox lag.
 

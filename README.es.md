@@ -41,8 +41,9 @@ para órdenes, entrega de eventos al menos una vez y un stack local funcional. L
   enteras, sin lotes, números de serie ni unidades fraccionarias.
 - No es un proveedor de identidad. `AUTH_USERS` es una lista de usuarios en el entorno; no hay OIDC,
   SSO, registro por autoservicio ni recuperación de contraseña.
-- No es una distribución de Kubernetes. No hay Helm ni un paquete de manifiestos en este
-  repositorio.
+- No es una plataforma de Kubernetes. Hay una base Kustomize y overlays en
+  [`deploy/k8s`](deploy/k8s); no hay Helm ni operator. Ver la
+  [guía de Kubernetes](docs/kubernetes.md).
 
 La lista completa está en [Límites y no objetivos](#límites-y-no-objetivos).
 
@@ -317,10 +318,15 @@ orquestador.
   no un modelo event-sourced completo.
 - Envíos parciales, devoluciones y pedidos pendientes de reposición.
 - Point-in-time recovery en el repositorio. Usa snapshots del proveedor o archivado de WAL.
-- Helm, manifiestos de Kubernetes y un operator.
+- Helm, un operator y una plataforma de Kubernetes gestionada. La base Kustomize y los overlays de
+  [`deploy/k8s`](deploy/k8s) son un punto de partida, no una plataforma soportada; ver la
+  [guía de Kubernetes](docs/kubernetes.md).
 - Un directorio de usuarios de producción para el dashboard. `AUTH_USERS` es una lista en el
   entorno.
-- Imágenes de contenedor publicadas. Constrúyelas desde los Dockerfiles.
+- Firma de imágenes y release etiquetado. El
+  [workflow de release](.github/workflows/release.yml) publica imágenes en GHCR con SBOM y
+  procedencia al crear un tag, pero no se ha cortado ningún release y las imágenes no están
+  firmadas; ver [release](docs/release.md).
 - Una topología multi-host o con bases gestionadas en el repositorio. El overlay de producción sigue
   siendo de un solo host.
 
@@ -354,6 +360,8 @@ Antes de un despliegue de producción, como mínimo:
 - [Configuración](docs/configuration.md)
 - [Arquitectura](docs/architecture.md)
 - [Despliegue](docs/deployment.md)
+- [Kubernetes](docs/kubernetes.md)
+- [Release](docs/release.md)
 - [Desarrollo](docs/development.md)
 - [Testing](docs/testing.md)
 - [Runbook](docs/runbook.md)

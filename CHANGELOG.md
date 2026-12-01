@@ -121,10 +121,13 @@ This section collects the open-source readiness work and the domain contract cha
 
 **Security**
 
-- `npm audit --omit=dev` reports no high or critical findings; five moderate findings remain in the
-  OpenTelemetry GCP detector and Bull Board's static-file plugin. The full tree (including dev
-  dependencies) also has no high or critical findings; ten moderate findings remain, mostly in
-  Testcontainers' archiver chain and the same glob/minimatch pair.
+- `npm audit --omit=dev` (root workspace) reports no high or critical findings; five moderate
+  findings remain in the OpenTelemetry GCP detector and Bull Board's static-file plugin. The full
+  tree (including dev dependencies) also has no high or critical findings; ten moderate findings
+  remain, mostly in Testcontainers' archiver chain and the same glob/minimatch pair. The dashboard
+  has a separate lockfile: `npm --prefix dashboard audit --omit=dev` reports two moderate findings
+  (`react-router`, `react-router-dom`) and no high or critical. Counts measured on 2026-12-01. CI
+  now audits both trees and fails only on high or critical findings.
 
 **Documented gaps after this iteration**
 

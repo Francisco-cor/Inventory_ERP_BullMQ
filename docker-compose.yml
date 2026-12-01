@@ -150,7 +150,7 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      PORT: ${PORT_PRODUCTOS:-3001}
+      PORT: "3001"
       HOST: ${HOST:-0.0.0.0}
       DATABASE_URL: postgres://productos_user:productos_pass@postgres-productos:5432/productos_db
       REDIS_HOST: ${REDIS_HOST:-redis}
@@ -159,6 +159,7 @@ services:
       API_KEYS: ${API_KEYS:-}
       JWT_SECRET: ${JWT_SECRET:-}
       CORS_ORIGIN: ${CORS_ORIGIN:-}
+      ALLOW_DEV_AUTH: ${ALLOW_DEV_AUTH:-false}
       ERP_CURRENCY: ${ERP_CURRENCY:-USD}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DB_POOL_MAX: ${DB_POOL_MAX:-10}
@@ -212,7 +213,7 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      PORT: ${PORT_ORDENES:-3002}
+      PORT: "3002"
       HOST: ${HOST:-0.0.0.0}
       DATABASE_URL: postgres://ordenes_user:ordenes_pass@postgres-ordenes:5432/ordenes_db
       REDIS_HOST: ${REDIS_HOST:-redis}
@@ -221,9 +222,12 @@ services:
       API_KEYS: ${API_KEYS:-}
       JWT_SECRET: ${JWT_SECRET:-}
       CORS_ORIGIN: ${CORS_ORIGIN:-}
+      ALLOW_DEV_AUTH: ${ALLOW_DEV_AUTH:-false}
       ERP_CURRENCY: ${ERP_CURRENCY:-USD}
       PRODUCTOS_SERVICE_URL: ${PRODUCTOS_SERVICE_URL:-http://svc-productos:3001}
       CATALOG_REQUEST_TIMEOUT_MS: ${CATALOG_REQUEST_TIMEOUT_MS:-1500}
+      CATALOG_PROJECTION_WAIT_MS: ${CATALOG_PROJECTION_WAIT_MS:-1500}
+      CATALOG_PROJECTION_RETRY_MS: ${CATALOG_PROJECTION_RETRY_MS:-100}
       CATALOG_MAX_STALENESS_MS: ${CATALOG_MAX_STALENESS_MS:-0}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DB_POOL_MAX: ${DB_POOL_MAX:-10}
@@ -277,7 +281,7 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      PORT: ${PORT_STOCK:-3003}
+      PORT: "3003"
       HOST: ${HOST:-0.0.0.0}
       DATABASE_URL: postgres://stock_user:stock_pass@postgres-stock:5432/stock_db
       REDIS_HOST: ${REDIS_HOST:-redis}
@@ -286,6 +290,7 @@ services:
       API_KEYS: ${API_KEYS:-}
       JWT_SECRET: ${JWT_SECRET:-}
       CORS_ORIGIN: ${CORS_ORIGIN:-}
+      ALLOW_DEV_AUTH: ${ALLOW_DEV_AUTH:-false}
       ERP_CURRENCY: ${ERP_CURRENCY:-USD}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DB_POOL_MAX: ${DB_POOL_MAX:-10}
@@ -366,7 +371,7 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      PORT: ${PORT_OBS:-3004}
+      PORT: "3004"
       HOST: ${HOST:-0.0.0.0}
       DATABASE_URL: postgres://obs_user:obs_pass@postgres-obs:5432/obs_db
       REDIS_HOST: ${REDIS_HOST:-redis}
@@ -375,6 +380,7 @@ services:
       API_KEYS: ${API_KEYS:-}
       JWT_SECRET: ${JWT_SECRET:-}
       CORS_ORIGIN: ${CORS_ORIGIN:-}
+      ALLOW_DEV_AUTH: ${ALLOW_DEV_AUTH:-false}
       ERP_CURRENCY: ${ERP_CURRENCY:-USD}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DB_POOL_MAX: ${DB_POOL_MAX:-10}
@@ -392,6 +398,9 @@ services:
       SSE_ADAPTER: ${SSE_ADAPTER:-redis}
       SSE_MAX_CLIENTS: ${SSE_MAX_CLIENTS:-100}
       HEALTH_AGGREGATE_TIMEOUT_MS: ${HEALTH_AGGREGATE_TIMEOUT_MS:-2000}
+      PRODUCTOS_HEALTH_URL: ${PRODUCTOS_HEALTH_URL:-http://svc-productos:3001/health}
+      ORDENES_HEALTH_URL: ${ORDENES_HEALTH_URL:-http://svc-ordenes:3002/health}
+      STOCK_HEALTH_URL: ${STOCK_HEALTH_URL:-http://svc-stock:3003/health}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318/v1/traces}
       OTEL_ENABLED: ${OTEL_ENABLED:-false}
       OTEL_DIAG: ${OTEL_DIAG:-0}
@@ -434,11 +443,12 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      PORT: ${PORT_AUTH:-3005}
+      PORT: "3005"
       HOST: ${HOST:-0.0.0.0}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-}
       API_KEYS: ${API_KEYS:-}
       JWT_SECRET: ${JWT_SECRET:-}
+      ALLOW_DEV_AUTH: ${ALLOW_DEV_AUTH:-false}
       AUTH_USERS: ${AUTH_USERS:-}
       SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-28800}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
