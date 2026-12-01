@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
-import { pool } from "../db/pool.js";
+import { pool, rollbackTransaction } from "../db/pool.js";
 import { publishEvent, EVENTS } from "../events/publisher.js";
 import { CrearOrdenSchema, MAX_CANTIDAD_LINEA } from "../domain/orden.schema.js";
 import { type EstadoOrden, puedeTransicionar, describir } from "../domain/orden.statemachine.js";
@@ -186,13 +186,13 @@ async function runTransition(options: TransitionOptions) {
       [id]
     );
     if (current.length === 0) {
-      await client.query("ROLLBACK");
+      await rollbackTransaction(client);
       return reply.status(404).send(errorBody("NotFound", `Orden ${id} no encontrada`, 404));
     }
 
     const estadoActual = current[0].estado;
     if (!puedeTransicionar(estadoActual, siguiente)) {
-      await client.query("ROLLBACK");
+      await rollbackTransaction(client);
       return reply
         .status(409)
         .send(
@@ -212,7 +212,7 @@ async function runTransition(options: TransitionOptions) {
       [id, siguiente, estadoActual, ...extraParams]
     );
     if (updated.length === 0) {
-      await client.query("ROLLBACK");
+      await rollbackTransaction(client);
       return reply
         .status(409)
         .send(errorBody("Conflict", "El estado de la orden cambió durante el procesamiento", 409));
@@ -231,7 +231,7 @@ async function runTransition(options: TransitionOptions) {
     await client.query("COMMIT");
     return reply.status(200).send(responseBody);
   } catch (err) {
-    await client.query("ROLLBACK");
+    await rollbackTransaction(client);
     throw err;
   } finally {
     client.release();
@@ -525,7 +525,7 @@ export async function ordenesRoutes(app: FastifyInstance) {
           .status(201)
           .send(responseBody);
       } catch (err) {
-        await client.query("ROLLBACK");
+        await rollbackTransaction(client);
         throw err;
       } finally {
         client.release();

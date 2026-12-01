@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
-import { pool } from "../db/pool.js";
+import { pool, rollbackTransaction } from "../db/pool.js";
 import { publishEvent, EVENTS } from "../events/publisher.js";
 import { requireAuth, requireRole } from "../plugins/auth.js";
 import {
@@ -240,7 +240,7 @@ export async function stockRoutes(app: FastifyInstance) {
         );
 
         if (rows.length === 0) {
-          await client.query("ROLLBACK");
+          await rollbackTransaction(client);
           return reply.status(404).send({
             error: "NotFound",
             message: `Stock no encontrado para producto ${productoId}`,
@@ -251,7 +251,7 @@ export async function stockRoutes(app: FastifyInstance) {
 
         const nuevoDisponible = rows[0].disponible + delta;
         if (nuevoDisponible < 0) {
-          await client.query("ROLLBACK");
+          await rollbackTransaction(client);
           return reply.status(409).send({
             error: "Conflict",
             message: `El ajuste resultaría en stock negativo (actual: ${rows[0].disponible}, delta: ${delta})`,
@@ -297,7 +297,7 @@ export async function stockRoutes(app: FastifyInstance) {
 
         return responseBody;
       } catch (err) {
-        if (!committed) await client.query("ROLLBACK");
+        if (!committed) await rollbackTransaction(client);
         throw err;
       } finally {
         client.release();

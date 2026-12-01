@@ -8,7 +8,7 @@ import type {
 } from "@erp/shared-types";
 import { z } from "zod";
 import type { PoolClient } from "pg";
-import { pool } from "../db/pool.js";
+import { pool, rollbackTransaction } from "../db/pool.js";
 import { eventBus } from "./bus.js";
 import { broadcast } from "../sse/broker.js";
 
@@ -88,7 +88,7 @@ async function storeEvent(
     await client.query("COMMIT");
   } catch (err) {
     try {
-      await client.query("ROLLBACK");
+      await rollbackTransaction(client);
     } catch {
       void 0;
     }

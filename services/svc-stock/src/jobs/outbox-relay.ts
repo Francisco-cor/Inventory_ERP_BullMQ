@@ -1,5 +1,5 @@
 import { createLogger } from "@erp/logger";
-import { pool } from "../db/pool.js";
+import { pool, rollbackTransaction } from "../db/pool.js";
 import { eventBus } from "../events/bus.js";
 import {
   getEventBusDestinations,
@@ -144,7 +144,7 @@ async function claimBatch(): Promise<DeliveryRow[]> {
     return rows.map((row) => ({ ...row, destination: row.destination as ServiceName, leaseToken }));
   } catch (err) {
     try {
-      await client.query("ROLLBACK");
+      await rollbackTransaction(client);
     } catch {
       void 0;
     }
@@ -238,7 +238,7 @@ async function markFailed(
     await client.query("COMMIT");
   } catch (err) {
     try {
-      await client.query("ROLLBACK");
+      await rollbackTransaction(client);
     } catch {
       void 0;
     }

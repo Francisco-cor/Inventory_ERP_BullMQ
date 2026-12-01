@@ -2,7 +2,7 @@ import { createLogger } from "@erp/logger";
 import { Queue, Worker } from "bullmq";
 import { randomUUID } from "node:crypto";
 import { EVENTS } from "@erp/event-bus";
-import { pool } from "../db/pool.js";
+import { pool, rollbackTransaction } from "../db/pool.js";
 import { publishEvent } from "../events/publisher.js";
 import { config } from "../config.js";
 import { segundosPendiente } from "./sla-policy.js";
@@ -111,7 +111,7 @@ export async function startSlaChecker(
           await client.query("COMMIT");
         } catch (err) {
           try {
-            await client.query("ROLLBACK");
+            await rollbackTransaction(client);
           } catch {
             void 0;
           }

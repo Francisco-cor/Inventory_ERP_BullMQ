@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
-import { pool } from "../db/pool.js";
+import { pool, rollbackTransaction } from "../db/pool.js";
 import { publishEvent } from "../events/publisher.js";
 import { CrearProductoSchema, ActualizarProductoSchema } from "../domain/producto.schema.js";
 import {
@@ -162,7 +162,7 @@ export async function productosRoutes(app: FastifyInstance) {
           .status(201)
           .send({ data: mapProducto(producto as ProductoDbRow) });
       } catch (err) {
-        await client.query("ROLLBACK");
+        await rollbackTransaction(client);
         // 23505 = unique_violation. El único UNIQUE de productos es el SKU:
         // devolver 409 (conflicto de dominio) en vez del 500 genérico.
         if ((err as { code?: string }).code === "23505") {
@@ -253,7 +253,7 @@ export async function productosRoutes(app: FastifyInstance) {
         );
 
         if (rows.length === 0) {
-          await client.query("ROLLBACK");
+          await rollbackTransaction(client);
           return reply.status(404).send({
             error: "NotFound",
             message: `Producto ${id} no encontrado`,
@@ -272,7 +272,7 @@ export async function productosRoutes(app: FastifyInstance) {
         await client.query("COMMIT");
         return { data: mapProducto(rows[0] as ProductoDbRow) };
       } catch (err) {
-        await client.query("ROLLBACK");
+        await rollbackTransaction(client);
         throw err;
       } finally {
         client.release();
@@ -309,7 +309,7 @@ export async function productosRoutes(app: FastifyInstance) {
         );
 
         if (rows.length === 0) {
-          await client.query("ROLLBACK");
+          await rollbackTransaction(client);
           return reply.status(404).send({
             error: "NotFound",
             message: `Producto ${id} no encontrado o ya estaba inactivo`,
@@ -327,7 +327,7 @@ export async function productosRoutes(app: FastifyInstance) {
         await client.query("COMMIT");
         return reply.status(204).send();
       } catch (err) {
-        await client.query("ROLLBACK");
+        await rollbackTransaction(client);
         throw err;
       } finally {
         client.release();

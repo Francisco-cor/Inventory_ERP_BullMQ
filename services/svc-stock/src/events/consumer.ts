@@ -8,7 +8,7 @@ import type {
 } from "@erp/shared-types";
 import type { PoolClient } from "pg";
 import { z } from "zod";
-import { pool } from "../db/pool.js";
+import { pool, rollbackTransaction } from "../db/pool.js";
 import { publishEvent } from "./publisher.js";
 import { eventBus } from "./bus.js";
 import { evaluarReserva, tipoAlertaStock } from "../domain/stock-policy.js";
@@ -296,7 +296,7 @@ async function onOrdenCreada(event: DomainEvent<OrdenCreadaPayload>): Promise<vo
     await client.query("COMMIT");
     log.info(`[consumer:stock] Stock reservado para orden ${orden.id}`);
   } catch (err) {
-    await client.query("ROLLBACK");
+    await rollbackTransaction(client);
     throw err;
   } finally {
     client.release();
@@ -382,7 +382,7 @@ async function onOrdenCancelada(event: DomainEvent<OrdenCanceladaPayload>): Prom
 
     log.info(`[consumer:stock] Stock liberado para orden cancelada ${ordenId}`);
   } catch (err) {
-    await client.query("ROLLBACK");
+    await rollbackTransaction(client);
     throw err;
   } finally {
     client.release();
@@ -456,7 +456,7 @@ async function onOrdenEnviada(event: DomainEvent<OrdenEnviadaPayload>): Promise<
     await client.query("COMMIT");
     log.info(`[consumer:stock] Reservas consumidas para orden ${ordenId}`);
   } catch (err) {
-    await client.query("ROLLBACK");
+    await rollbackTransaction(client);
     throw err;
   } finally {
     client.release();
@@ -490,7 +490,7 @@ async function onProductoCreado(
     await client.query("COMMIT");
     log.info(`[consumer:stock] Stock inicializado para producto ${producto.sku}`);
   } catch (err) {
-    await client.query("ROLLBACK");
+    await rollbackTransaction(client);
     throw err;
   } finally {
     client.release();

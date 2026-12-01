@@ -7,7 +7,7 @@ import type {
 } from "@erp/shared-types";
 import { z } from "zod";
 import type { PoolClient } from "pg";
-import { pool } from "../db/pool.js";
+import { pool, rollbackTransaction } from "../db/pool.js";
 import { publishEvent } from "./publisher.js";
 import { eventBus } from "./bus.js";
 import type { ServiceMetrics } from "@erp/metrics";
@@ -85,7 +85,7 @@ async function storeCatalogEvent(
     await apply(client);
     await client.query("COMMIT");
   } catch (err) {
-    await client.query("ROLLBACK");
+    await rollbackTransaction(client);
     throw err;
   } finally {
     client.release();
@@ -189,7 +189,7 @@ async function onStockReservado(
     }
     await client.query("COMMIT");
   } catch (err) {
-    await client.query("ROLLBACK");
+    await rollbackTransaction(client);
     throw err;
   } finally {
     client.release();
@@ -233,7 +233,7 @@ async function onStockInsuficiente(
     }
     await client.query("COMMIT");
   } catch (err) {
-    await client.query("ROLLBACK");
+    await rollbackTransaction(client);
     throw err;
   } finally {
     client.release();

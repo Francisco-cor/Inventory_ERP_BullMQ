@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { pool } from "../db/pool.js";
+import { pool, rollbackTransaction } from "../db/pool.js";
 import { eventBus } from "../events/bus.js";
 import { requireAuth, requireRole } from "../plugins/auth.js";
 
@@ -89,7 +89,7 @@ export async function adminRoutes(app: FastifyInstance) {
         );
         const entry = rows[0] as { outbox_id: string; destination: string } | undefined;
         if (!entry) {
-          await client.query("ROLLBACK");
+          await rollbackTransaction(client);
           return reply.status(404).send({
             error: "NotFound",
             message: "Entrega de outbox no encontrada en DLQ",
@@ -128,7 +128,7 @@ export async function adminRoutes(app: FastifyInstance) {
         });
       } catch (err) {
         try {
-          await client.query("ROLLBACK");
+          await rollbackTransaction(client);
         } catch {
           void 0;
         }
