@@ -1,0 +1,77 @@
+rule_files:
+  - /etc/prometheus/rules.yml
+evaluation_interval: 1m
+
+tests:
+  # P-02: los fallos del bus (reintentos) no son mensajes muertos. Con la regla
+  # antigua (increase(events_failed_total[5m])) este test habría disparado.
+  - name: bus failures alone do not trigger HighDLQGrowth
+    interval: 1m
+    input_series:
+      - series: 'events_failed_total{service="svc-ordenes",event_name="orden.creada",error_type="bus"}'
+        values: "0+10x15"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: HighDLQGrowth
+        exp_alerts: []
+
+  - name: DLQ growth triggers HighDLQGrowth
+    interval: 1m
+    input_series:
+      - series: 'events_dlq_total{service="svc-ordenes"}'
+        values: "0+2x15"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: HighDLQGrowth
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: svc-ordenes
+            exp_annotations:
+              summary: "DLQ crece en svc-ordenes (10 mensajes/5m)"
+              description: "Mensajes movidos permanentemente a la DLQ en los últimos 5m. Revisar /admin/dlq y Bull Board en svc-ordenes. Posible error permanente (validación) o Redis caído."
+              runbook_url: "https://github.com/Francisco-cor/Inventory_ERP_BullMQ/blob/main/docs/runbook.md#2-dead-letter-queue-dlq"
+
+  - name: a high pending outbox is OutboxPending, not OutboxLag
+    interval: 1m
+    input_series:
+      - series: 'outbox_pending{service="svc-ordenes"}'
+        values: "150x15"
+      - series: 'outbox_lag_seconds{service="svc-ordenes"}'
+        values: "5x15"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OutboxPending
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: svc-ordenes
+            exp_annotations:
+              summary: "Outbox pendiente en svc-ordenes: 150 mensajes"
+              description: "Hay más de 100 mensajes sin publicar en el outbox. Si el lag no sube, puede ser un pico de escritura; si sube, revisar el relay y Redis."
+              runbook_url: "https://github.com/Francisco-cor/Inventory_ERP_BullMQ/blob/main/docs/adr/006-outbox-pattern.md"
+      - eval_time: 10m
+        alertname: OutboxLag
+        exp_alerts: []
+
+  - name: a stalled relay is OutboxLag, not OutboxPending
+    interval: 1m
+    input_series:
+      - series: 'outbox_pending{service="svc-ordenes"}'
+        values: "10x15"
+      - series: 'outbox_lag_seconds{service="svc-ordenes"}'
+        values: "45x15"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OutboxLag
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: svc-ordenes
+            exp_annotations:
+              summary: "Outbox lag en svc-ordenes: 45s"
+              description: "El mensaje pendiente más antiguo supera 30s (objetivo <500ms). Revisar locks del relay, Redis y logs de outbox-relay."
+              runbook_url: "https://github.com/Francisco-cor/Inventory_ERP_BullMQ/blob/main/docs/adr/006-outbox-pattern.md"
+      - eval_time: 10m
+        alertname: OutboxPending
+        exp_alerts: []

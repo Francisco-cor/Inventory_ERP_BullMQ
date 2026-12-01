@@ -2,15 +2,18 @@ groups:
   - name: erp.rules
     interval: 30s
     rules:
+      # La DLQ se mide con events_dlq_total (packages/metrics/src/index.ts). El
+      # contador events_failed_total cuenta fallos del bus (reintentos), no
+      # mensajes muertos: usarlo aquí disparaba la alerta por tráfico normal.
       - alert: HighDLQGrowth
-        expr: increase(events_failed_total[5m]) > 5
+        expr: increase(events_dlq_total[5m]) > 5
         for: 2m
         labels:
           severity: warning
           service: "{{ $labels.service }}"
         annotations:
-          summary: "DLQ crece en {{ $labels.service }} ({{ $value }} fallos/5m)"
-          description: "Revisar /admin/dlq y Bull Board en {{ $labels.service }}. Posible error permanente (validación) o Redis caído."
+          summary: "DLQ crece en {{ $labels.service }} ({{ $value }} mensajes/5m)"
+          description: "Mensajes movidos permanentemente a la DLQ en los últimos 5m. Revisar /admin/dlq y Bull Board en {{ $labels.service }}. Posible error permanente (validación) o Redis caído."
           runbook_url: "https://github.com/Francisco-cor/Inventory_ERP_BullMQ/blob/main/docs/runbook.md#2-dead-letter-queue-dlq"
 
       - alert: SLABreach
@@ -23,14 +26,26 @@ groups:
           description: "Órdenes pendientes >60s. Revisar svc-obs SLA checker y latencia de BullMQ. Ver /api/v1/obs/sla/alerts"
           runbook_url: "https://github.com/Francisco-cor/Inventory_ERP_BullMQ/blob/main/docs/runbook.md#4-sla-checker"
 
-      - alert: OutboxLag
-        expr: outbox_pending > 100 or outbox_lag_seconds > 30
+      # Pendiente y lag son señales distintas: el pendiente alto puede ser un
+      # pico de escritura con relay sano; el lag alto es el relay atascado.
+      - alert: OutboxPending
+        expr: outbox_pending > 100
         for: 2m
         labels:
           severity: warning
         annotations:
-          summary: "Outbox lag en {{ $labels.service }}: pending={{ $value }}"
-          description: "Relay no publica (<500ms esperado). Revisar Redis y logs outbox-relay. Métrica outbox_lag_seconds >30s."
+          summary: "Outbox pendiente en {{ $labels.service }}: {{ $value }} mensajes"
+          description: "Hay más de 100 mensajes sin publicar en el outbox. Si el lag no sube, puede ser un pico de escritura; si sube, revisar el relay y Redis."
+          runbook_url: "https://github.com/Francisco-cor/Inventory_ERP_BullMQ/blob/main/docs/adr/006-outbox-pattern.md"
+
+      - alert: OutboxLag
+        expr: outbox_lag_seconds > 30
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox lag en {{ $labels.service }}: {{ $value }}s"
+          description: "El mensaje pendiente más antiguo supera 30s (objetivo <500ms). Revisar locks del relay, Redis y logs de outbox-relay."
           runbook_url: "https://github.com/Francisco-cor/Inventory_ERP_BullMQ/blob/main/docs/adr/006-outbox-pattern.md"
 
       - alert: HighHttpErrorRate
@@ -51,15 +66,11 @@ groups:
           summary: "p95 latency >500ms en {{ $labels.service }}"
           description: "Revisar DB statement_timeout y outbox. SLO: p95 <500ms, p95 order_confirmation <2s"
 
-      - alert: SSECientsDrop
-        expr: sse_clients < 1
-        for: 5m
-        labels:
-          severity: info
-        annotations:
-          summary: "Sin clientes SSE en {{ $labels.service }}"
-          description: "Dashboard no conectado. Verificar nginx proxy_buffering off y SSE adapter."
-
+      # SSEClientsDrop se ha retirado (iteración 3). Con `sse_clients < 1`
+      # saltaba siempre que nadie tenía el dashboard abierto, y condicionarla a
+      # "había clientes y ahora no" no distingue un cierre normal de pestaña de
+      # una caída del adapter. sse_clients sigue en el panel de Grafana; una
+      # caída real de svc-obs la cubren ServiceDown y HighHttpErrorRate.
       - alert: ServiceDown
         expr: up{job=~"svc-(productos|ordenes|stock|obs)"} == 0
         for: 2m

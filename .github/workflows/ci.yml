@@ -214,6 +214,10 @@ jobs:
           docker run --rm -v "$PWD/observability/prometheus:/etc/prometheus:ro" \
             --entrypoint promtool prom/prometheus:v2.50.0 \
             check config /etc/prometheus/prometheus.yml
+          # Regresiones de las reglas (métrica de DLQ, alertas de outbox).
+          docker run --rm -v "$PWD/observability/prometheus:/etc/prometheus:ro" \
+            --entrypoint promtool prom/prometheus:v2.50.0 \
+            test rules /etc/prometheus/rules.test.yml
       - name: Validate Alertmanager config
         run: |
           docker run --rm -v "$PWD/observability/alertmanager:/etc/alertmanager:ro" \

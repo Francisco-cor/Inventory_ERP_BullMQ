@@ -24,12 +24,7 @@ storage:
     local:
       path: /tmp/tempo/blocks
 
-metrics_generator:
-  registry:
-    external_labels:
-      source: tempo
-  storage:
-    path: /tmp/tempo/generator/wal
-    remote_write:
-      - url: http://prometheus:9090/api/v1/write
-        send_exemplars: true
+# Sin metrics_generator a propósito: Prometheus arranca con
+# --web.enable-lifecycle, no con --web.enable-remote-write-receiver, así que un
+# remote_write aquí devolvía 404 y no generaba series. Las métricas de span las
+# produce el conector spanmetrics del OTEL collector (otel-collector.yml).

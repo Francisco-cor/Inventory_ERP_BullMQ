@@ -40,7 +40,7 @@ Se evaluó cómo pasar de `SSE + logs` a 3 pilares (metrics, traces, logs) con S
   - `createMetrics(service)` → `Registry` + `collectDefaultMetrics` (prefijo `${service}_`) + métricas:
     - `http_requests_total{method,route,status,service}` (Counter)
     - `http_request_duration_seconds{method,route,status,service}` (Histogram buckets 5ms–5s)
-    - `events_published_total{event_name,service}`, `events_consumed_total`, `events_failed_total{event_name,service,error_type}`
+    - `events_published_total{event_name,service}`, `events_consumed_total`, `events_failed_total{event_name,service,error_type}`, `events_dlq_total{service}` (mensajes muertos; la DLQ se mide con esta, no con `events_failed_total`)
     - `outbox_pending{service}` (Gauge), `outbox_lag_seconds{service}`, `sse_clients{service}`, `db_pool_total/idle/waiting{service}`, `sla_warnings_total{service}`, `order_confirmation_latency_seconds{service,result}` (Histogram 0.1–60s)
   - `registerHttpMetrics(app, service, metrics)` → hooks `onRequest` (start) + `onResponse` (observe).
   - `createMetricsHandler(metrics)` → `GET /metrics` (`Content-Type: registry.contentType`).
@@ -65,7 +65,7 @@ Se evaluó cómo pasar de `SSE + logs` a 3 pilares (metrics, traces, logs) con S
   - `prometheus:2.50` (9090, `prometheus.yml` scrapea `/metrics` de `svc-*` cada 15s, `rules.yml`).
   - `grafana:10.4` (`127.0.0.1:3005:3000`, `GF_SECURITY_ADMIN_PASSWORD` obligatoria, volúmenes `provisioning` + `dashboards`).
   - `loki:2.9` (3100, `loki.yml` filesystem, 24h).
-  - `tempo:2.4` (`127.0.0.1:3200`, OTLP interno 4317, retención 24h, `tempo.yml` local + `metrics_generator` → Prometheus).
+  - `tempo:2.4` (`127.0.0.1:3200`, OTLP interno 4317, retención 24h, `tempo.yml` local; sin `metrics_generator`: las métricas de span las genera el conector `spanmetrics` del collector).
   - `otel-collector:0.100` (`127.0.0.1:4317/4318/8889`, `otel-collector.yml` batch → `otlp/tempo` + `prometheus` + `logging`).
   - `alertmanager:0.27` (`127.0.0.1:9093`, receiver local, reglas `up==0`/`absent`).
   - Healthchecks (`wget --spider`) y `depends_on`.
@@ -82,7 +82,7 @@ Se evaluó cómo pasar de `SSE + logs` a 3 pilares (metrics, traces, logs) con S
 ### f) Alertas (F6.6)
 
 - **`observability/prometheus/rules.yml`** (grupo `erp.rules` interval 30s):
-  - `HighDLQGrowth`: `increase(events_failed_total[5m])>5` for 2m → warning, runbook DLQ.
+  - `HighDLQGrowth`: `increase(events_dlq_total[5m])>5` for 2m → warning, runbook DLQ. (Corregido en la iteración 3: antes usaba `events_failed_total`, que mide fallos del bus.)
   - `SLABreach`: `increase(sla_warnings_total[5m])>3` for 1m → critical, `/api/v1/obs/sla/alerts`.
   - `OutboxLag`: `outbox_pending>100 or outbox_lag_seconds>30` for 2m → warning, `outbox-relay`.
   - `HighHttpErrorRate`: `rate(5xx)/rate(total) >0.05` for 3m → warning.

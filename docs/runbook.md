@@ -719,7 +719,8 @@ open http://127.0.0.1:3005  # usuario admin + GRAFANA_ADMIN_PASSWORD
 
 `observability/prometheus/rules.yml` (8 reglas):
 
-- `HighDLQGrowth` (`increase(events_failed_total[5m])>5`)
+- `HighDLQGrowth` (`increase(events_dlq_total[5m])>5`). `events_failed_total` cuenta fallos del
+  bus (reintentos), no mensajes muertos; es otra serie.
 - `SLABreach` (`increase(sla_warnings_total[5m])>3`; contador instrumentado en el checker de `svc-obs`)
 - `OutboxLag` (`outbox_pending>100 or outbox_lag_seconds>30`)
 - `HighHttpErrorRate` (>5% 5xx)

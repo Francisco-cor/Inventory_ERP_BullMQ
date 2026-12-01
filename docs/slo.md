@@ -13,7 +13,7 @@
 | **Latencia HTTP**             | `histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le, service))`                                     | p95 <500ms, p99 <1s          | 5m      | Prometheus (`http_request_duration_seconds_bucket{service}`)                 |
 | **Disponibilidad HTTP**       | `sum(rate(http_requests_total{status!~"5.."}[5m])) / sum(rate(http_requests_total[5m]))`                                             | 99.9%                        | 30d     | Prometheus (`http_requests_total{status,service}`)                           |
 | **Lag/pending del outbox**    | `outbox_lag_seconds`, `outbox_pending`                                                                                               | p95 lag <1s, pending <10     | 5m      | Prometheus, gauges por `service` (actualizados cada 5s)                      |
-| **DLQ de eventos**            | `increase(events_failed_total[5m])`                                                                                                  | <1% de publicados            | 5m      | Prometheus (`events_failed_total{event_name,service,error_type}`)            |
+| **DLQ de eventos**            | `increase(events_dlq_total[5m])`                                                                                                     | <1% de publicados            | 5m      | Prometheus (`events_dlq_total{service}`)                                     |
 | **Confirmación de orden**     | `histogram_quantile(0.95, sum(rate(order_confirmation_latency_seconds_bucket[5m])) by (le, service, result))` y Trend k6 equivalente | p95 <2s                      | 5m      | Prometheus (`svc-ordenes`) + `tests/load/order-flow.js`                      |
 | **Entrega SSE**               | Trend k6 `sse_delivery_seconds` (evento visto en `event_log` tras confirmar)                                                         | p95 <1s                      | por run | `tests/load/order-flow.js`; en Prometheus solo existe el gauge `sse_clients` |
 | **SLA de órdenes pendientes** | `increase(sla_warnings_total[5m])`, `GET /api/v1/obs/sla/alerts` y tabla `ordenes_sla`                                               | 0 warnings en estado estable | 5m      | Prometheus + API/DB de svc-obs                                               |
@@ -50,7 +50,7 @@ outbox_pending{service="svc-ordenes"}
 outbox_lag_seconds{service="svc-ordenes"}
 
 # DLQ / errores de eventos
-increase(events_failed_total[5m])
+increase(events_dlq_total[5m])
 events_dlq_total
 
 # SSE: solo clientes conectados (no latencia)
