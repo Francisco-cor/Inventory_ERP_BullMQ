@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Client } from "pg";
 
@@ -11,7 +11,11 @@ export interface MigrationDef {
 }
 
 export interface MigratorOptions {
-  migrations: MigrationDef[];
+  /**
+   * Explicit migration list. When omitted, `discoverMigrations(migrationsDir)`
+   * derives it from the `*.sql` files on disk (excluding `*_down.sql`).
+   */
+  migrations?: MigrationDef[];
   migrationsDir: string;
   /** Advisory lock key (int). Use distinct per service. Default 0x4d495247 (MIGR). */
   lockKey?: number;
@@ -20,6 +24,28 @@ export interface MigratorOptions {
 }
 
 const DEFAULT_LOCK_TIMEOUT_SECONDS = 15;
+
+/**
+ * Discovers migrations in `migrationsDir`: `NNN_name.sql` files sorted by name,
+ * excluding rollback files (`*_down.sql`). A rollback file is attached as
+ * `downFile` when `<version>_down.sql` exists. The version is the file name
+ * without the `.sql` extension, matching the identifiers already recorded in
+ * `schema_migrations`.
+ */
+export function discoverMigrations(migrationsDir: string): MigrationDef[] {
+  return readdirSync(migrationsDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".sql"))
+    .filter((entry) => !entry.name.endsWith("_down.sql"))
+    .map((entry) => entry.name)
+    .sort()
+    .map((file) => {
+      const version = file.slice(0, -".sql".length);
+      const downFile = `${version}_down.sql`;
+      return existsSync(join(migrationsDir, downFile))
+        ? { version, file, downFile }
+        : { version, file };
+    });
+}
 
 function sha256(content: string): string {
   return createHash("sha256").update(content, "utf-8").digest("hex");
@@ -65,12 +91,12 @@ function isLockTimeoutError(err: unknown): boolean {
 /**
  * Shared migrator with advisory lock + checksum validation.
  * Usage per service:
- *   const migrator = createMigrator({ migrations, migrationsDir, lockKey: 0x50524f44 });
+ *   const migrator = createMigrator({ migrationsDir, lockKey: 0x50524f44 });
  *   await migrator.runMigrations(client);
  */
 export function createMigrator(opts: MigratorOptions) {
   const {
-    migrations,
+    migrations = discoverMigrations(opts.migrationsDir),
     migrationsDir,
     lockKey = 0x4d495247,
     lockTimeoutSeconds = DEFAULT_LOCK_TIMEOUT_SECONDS,
