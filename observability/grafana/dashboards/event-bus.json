@@ -10,7 +10,7 @@
   "panels": [
     {
       "id": 1,
-      "title": "Events Published / Consumed / Failed (rate)",
+      "title": "Events Published / Consumed / Bus Errors (rate)",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
@@ -26,7 +26,7 @@
         },
         {
           "expr": "sum(rate(events_failed_total[1m])) by (service)",
-          "legendFormat": "failed {{service}}",
+          "legendFormat": "bus errors {{service}}",
           "refId": "C"
         }
       ],
@@ -48,10 +48,11 @@
     },
     {
       "id": 3,
-      "title": "DLQ Failed Jobs (total)",
+      "title": "DLQ Messages (total)",
+      "description": "Mensajes movidos permanentemente a la DLQ (events_dlq_total). No confundir con events_failed_total, que cuenta fallos del bus y reintentos.",
       "type": "stat",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "expr": "sum(events_failed_total)", "refId": "A" }],
+      "targets": [{ "expr": "sum(events_dlq_total)", "refId": "A" }],
       "gridPos": { "h": 8, "w": 6, "x": 12, "y": 8 }
     },
     {

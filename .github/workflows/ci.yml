@@ -37,6 +37,11 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run format:check
+      - name: Lint GitHub Actions workflows
+        # shellcheck is disabled: the existing inline scripts predate this
+        # check and its shell-style warnings would fail the job for unrelated
+        # reasons. Workflow syntax and expressions are still validated.
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.7 -shellcheck=
 
   type-check:
     name: Type Check
@@ -145,11 +150,18 @@ jobs:
     timeout-minutes: 15
     env:
       GRAFANA_ADMIN_PASSWORD: ci-check-grafana-password
+      # docker-compose.prod.yml requires a Redis password by design.
+      REDIS_PASSWORD: ci-check-redis-password
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Validate compose combinations
         run: |
+          # The prod overlay must fail fast without REDIS_PASSWORD.
+          if env -u REDIS_PASSWORD docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet >/dev/null 2>&1; then
+            echo "docker-compose.prod.yml debe exigir REDIS_PASSWORD"
+            exit 1
+          fi
           docker compose -f docker-compose.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.dev.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.observability.yml config --quiet
@@ -172,6 +184,13 @@ jobs:
             echo "nginx no monta certificados reales"
             exit 1
           }
+          # Every Redis consumer receives the password (and Redis requires it).
+          for svc in svc-productos svc-ordenes svc-stock svc-obs; do
+            "${prod[@]}" config | grep -A20 "^  $svc:" | grep -q 'REDIS_PASSWORD: ci-check-redis-password' || {
+              echo "$svc no recibe REDIS_PASSWORD"
+              exit 1
+            }
+          done
       - name: Validate documented env contract
         run: node scripts/check-env-contract.mjs
       - name: Validate Grafana provisioning and dashboards
@@ -198,6 +217,10 @@ jobs:
             fi
           done
           exit "$missing"
+      - name: Validate Alloy config
+        run: |
+          docker run --rm -v "$PWD/observability/alloy:/cfg:ro" \
+            --entrypoint /bin/alloy grafana/alloy:v1.5.1 fmt -t /cfg/config.alloy
       - name: Validate nginx config
         run: |
           bash scripts/gen-dev-certs.sh
@@ -205,11 +228,24 @@ jobs:
             -v "$PWD/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
             -v "$PWD/nginx/certs:/etc/nginx/certs:ro" \
             nginx:1.27-alpine nginx -t
+          docker run --rm \
+            -v "$PWD/dashboard/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
+            nginx:1.27-alpine nginx -t
+          # The cluster resolver does not exist outside the cluster; map it so
+          # the syntax test can run in CI without a kind/minikube cluster.
+          docker run --rm --add-host kube-dns.kube-system.svc.cluster.local:127.0.0.1 \
+            -v "$PWD/deploy/k8s/base/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
+            -v "$PWD/nginx/certs:/etc/nginx/certs:ro" \
+            nginx:1.27-alpine nginx -t
       - name: Validate Prometheus config and rules
         run: |
           docker run --rm -v "$PWD/observability/prometheus:/etc/prometheus:ro" \
             --entrypoint promtool prom/prometheus:v2.50.0 \
             check config /etc/prometheus/prometheus.yml
+          # Regresiones de las reglas (métrica de DLQ, alertas de outbox).
+          docker run --rm -v "$PWD/observability/prometheus:/etc/prometheus:ro" \
+            --entrypoint promtool prom/prometheus:v2.50.0 \
+            test rules /etc/prometheus/rules.test.yml
       - name: Validate Alertmanager config
         run: |
           docker run --rm -v "$PWD/observability/alertmanager:/etc/alertmanager:ro" \
@@ -238,6 +274,32 @@ jobs:
             curl -fsS "${auth[@]}" "http://127.0.0.1:3005/api/dashboards/uid/$uid" \
               | jq -e --arg uid "$uid" '.dashboard.uid == $uid'
           done
+      - name: Loki log pipeline smoke
+        run: |
+          compose=(docker compose -f docker-compose.yml -f docker-compose.observability.yml)
+          "${compose[@]}" up -d --wait --wait-timeout 180 loki alloy
+          curl -fsS http://127.0.0.1:3100/ready
+          # Alloy solo sigue contenedores de la red del stack; el contenedor de
+          # prueba se conecta a esa misma red para que el pipeline lo vea.
+          network=$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' "$("${compose[@]}" ps -q alloy)")
+          test -n "$network"
+          docker run --rm -d --name ci-loki-smoke --network "$network" alpine:3.20 \
+            sh -c 'sleep 5; echo "hola-loki-ci"; sleep 30'
+          found=0
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3100/loki/api/v1/label/service/values \
+              | jq -e '.data | index("ci-loki-smoke")' >/dev/null; then
+              found=1
+              break
+            fi
+            sleep 2
+          done
+          test "$found" -eq 1
+          # La etiqueta debe tener una línea consultable, no solo existir.
+          curl -fsS -G http://127.0.0.1:3100/loki/api/v1/query_range \
+            --data-urlencode 'query={service="ci-loki-smoke"}' --data-urlencode 'limit=1' \
+            | jq -e '.data.result | length > 0'
+          docker rm -f ci-loki-smoke >/dev/null 2>&1 || true
       - name: Stop observability smoke stack
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.observability.yml down -v
@@ -361,6 +423,32 @@ jobs:
           k6 run --vus 5 --duration 30s tests/load/stock-contention.js
           --env ERP_BASE_URL=https://localhost --env ERP_API_KEY="${ADMIN_API_KEY}"
 
+  k8s:
+    name: Kubernetes Manifests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Render base and overlays
+        run: |
+          for target in base overlays/local overlays/prod; do
+            kubectl kustomize "deploy/k8s/$target" > "/tmp/k8s-$(basename "$target").yaml"
+            test -s "/tmp/k8s-$(basename "$target").yaml"
+          done
+          # The base and the prod overlay must agree on the release image scheme.
+          kubectl kustomize deploy/k8s/base \
+            | grep -q 'image: ghcr.io/example/inventory-erp/svc-productos:1.0.0'
+          kubectl kustomize deploy/k8s/overlays/prod \
+            | grep -q 'image: ghcr.io/example/inventory-erp/svc-productos:1.0.0'
+      - name: Validate with kubeconform
+        run: |
+          for target in base overlays/local overlays/prod; do
+            echo "== $target"
+            kubectl kustomize "deploy/k8s/$target" \
+              | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 \
+                  -strict -summary -kubernetes-version 1.30.0
+          done
+
   audit:
     name: Dependency Audit (critical)
     runs-on: ubuntu-latest
@@ -374,3 +462,7 @@ jobs:
       - run: npm ci
       # audit-level=critical: las advisories high/moderate conocidas no bloquean el PR.
       - run: npm audit --omit=dev --audit-level=critical
+      - name: Install dashboard dependencies
+        run: npm --prefix dashboard ci
+      - name: Audit dashboard production dependencies
+        run: npm --prefix dashboard audit --omit=dev --audit-level=critical

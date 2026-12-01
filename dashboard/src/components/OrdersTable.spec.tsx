@@ -44,8 +44,11 @@ describe("OrdersTable", () => {
     expect(screen.getByText("Órdenes — SLA")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/11111111/)).toBeInTheDocument());
     expect(screen.getByText("Pendiente")).toBeInTheDocument();
-    const row = screen.getByRole("link", { name: /Abrir orden/ });
-    expect(row).toHaveAttribute("tabindex", "0");
+    const link = screen.getByRole("link", { name: /Abrir orden/ });
+    expect(link).toHaveAttribute("href", "/ordenes/11111111-1111-1111-1111-111111111111");
+    expect(link.closest("tr")).not.toHaveAttribute("role");
+    // The table keeps its row/cell semantics instead of role="link" on <tr>.
+    expect(screen.getAllByRole("row")).toHaveLength(2);
   });
 
   it("shows empty state when no orders", async () => {

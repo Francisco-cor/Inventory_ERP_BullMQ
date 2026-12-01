@@ -22,6 +22,7 @@ volumes:
   grafana-data:
   loki-data:
   tempo-data:
+  alloy-data:
 
 services:
   # ── Prometheus ───────────────────────────────────────────────────────────
@@ -140,6 +141,34 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # ── Alloy (recolector de logs → Loki) ────────────────────────────────────
+  # Sigue el stdout/stderr de los contenedores Docker a través del socket
+  # (montado en solo lectura) y los envía a Loki con etiqueta `service`.
+  # Sin este servicio, Loki está provisionado pero nunca recibe líneas.
+  alloy:
+    image: grafana/alloy:v1.5.1
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+    volumes:
+      - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    ports:
+      - "127.0.0.1:12345:12345" # Alloy UI
+    networks:
+      - erp-internal
+    depends_on:
+      loki:
+        condition: service_healthy
+    logging: *default-logging
+    deploy:
+      resources:
+        limits: *limits-small
+    restart: unless-stopped
 
   # ── Tempo (traces) ───────────────────────────────────────────────────────
   # OTLP se publica solo en otel-collector (4317/4318); Tempo no expone esos

@@ -4,8 +4,9 @@
 COMPOSE_BASE := docker compose
 COMPOSE_DEV  := docker compose -f docker-compose.yml -f docker-compose.dev.yml
 COMPOSE_OBS  := docker compose -f docker-compose.yml -f docker-compose.observability.yml
+COMPOSE_PROD := docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.external-secrets.yml
 
-.PHONY: help dev dev-watch up down down-v restart logs logs-obs ps build type-check lint lint-fix format format-check test test-unit test-all doctor demo seed seed-large backup restore migrate compose-check chaos chaos-scale restore-drill obs-up obs-down obs-logs clean
+.PHONY: help dev dev-watch up prod-up prod-down down down-v restart logs logs-obs ps build type-check lint lint-fix format format-check test test-unit test-all doctor demo seed seed-large backup restore migrate compose-check chaos chaos-scale restore-drill obs-up obs-down obs-logs clean
 
 help: ## Muestra esta ayuda
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -16,8 +17,16 @@ dev: ## Levanta stack en modo desarrollo con hot-reload (usa docker-compose.dev.
 dev-watch: ## Como dev pero con --watch (compose v2.22+)
 	$(COMPOSE_DEV) up --build --watch
 
-up: ## Levanta stack productivo en detached
+up: ## Levanta el stack demo/base en detached (sin overlay prod; usa prod-up)
 	$(COMPOSE_BASE) up --build -d
+
+prod-up: ## Levanta base+prod+external-secrets (requiere REDIS_PASSWORD y certificados reales)
+	@test -n "$$REDIS_PASSWORD" || (echo "REDIS_PASSWORD es obligatoria para el overlay prod"; exit 1)
+	@test -f "$${ERP_TLS_CERTS_DIR:-./certs}/server.crt" || (echo "Falta $${ERP_TLS_CERTS_DIR:-./certs}/server.crt (certificado real); ver docs/deployment.md"; exit 1)
+	$(COMPOSE_PROD) up -d
+
+prod-down: ## Baja el stack de producción (conserva volúmenes)
+	@REDIS_PASSWORD=$${REDIS_PASSWORD:-unused-during-down} $(COMPOSE_PROD) down
 
 down: ## Baja stack conservando volúmenes
 	$(COMPOSE_BASE) down
@@ -100,12 +109,15 @@ migrate: ## Ejecuta migraciones en todos los servicios (DATABASE_URL por servici
 migrate-validate: ## Valida checksums de migraciones aplicadas
 	@bash scripts/migrate.sh validate
 
-compose-check: ## Valida sintaxis de las combinaciones documentadas de Compose
+compose-check: ## Valida las 7 combinaciones documentadas de Compose (incluye prod)
 	@$(COMPOSE_BASE) -f docker-compose.yml config --quiet
 	@$(COMPOSE_BASE) -f docker-compose.yml -f docker-compose.dev.yml config --quiet
 	@GRAFANA_ADMIN_PASSWORD=$${GRAFANA_ADMIN_PASSWORD:-ci-check-password} $(COMPOSE_OBS) config --quiet
 	@$(COMPOSE_BASE) -f docker-compose.yml -f docker-compose.external-secrets.yml config --quiet
-	@echo "Compose OK: base, base+dev, base+obs, base+external-secrets"
+	@GRAFANA_ADMIN_PASSWORD=$${GRAFANA_ADMIN_PASSWORD:-ci-check-password} $(COMPOSE_BASE) -f docker-compose.yml -f docker-compose.observability.yml -f docker-compose.observability.external-secrets.yml config --quiet
+	@REDIS_PASSWORD=$${REDIS_PASSWORD:-ci-check-password} $(COMPOSE_BASE) -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+	@REDIS_PASSWORD=$${REDIS_PASSWORD:-ci-check-password} $(COMPOSE_PROD) config --quiet
+	@echo "Compose OK: base, base+dev, base+obs, base+external-secrets, base+obs+obs-external-secrets, base+prod, base+prod+external-secrets"
 
 chaos: ## Chaos test — mata svc-stock mid-saga y verifica recuperación
 	@bash tests/chaos/kill-stock.sh

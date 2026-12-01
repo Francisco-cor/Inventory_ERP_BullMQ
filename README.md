@@ -38,7 +38,9 @@ machine, at-least-once event delivery, and a working local stack. Read
   lots, serial numbers, or fractional units.
 - Not an identity provider. `AUTH_USERS` is a small environment-backed user list; there is no OIDC,
   SSO, self-service signup, or password reset.
-- Not a Kubernetes distribution. There is no Helm chart or manifest bundle in this repository.
+- Not a Kubernetes platform. A Kustomize base and overlays for the application live in
+  [`deploy/k8s`](deploy/k8s); there is no Helm chart or operator. See the
+  [Kubernetes guide](docs/kubernetes.md).
 
 See [Limits and no-goals](#limits-and-no-goals) for the full list.
 
@@ -309,9 +311,13 @@ inspection, retention, backup and restore, scaling, chaos checks, and observabil
   full event-sourced model.
 - Partial shipments, returns, and backorders.
 - Point-in-time recovery in the repository. Use provider snapshots or WAL archiving.
-- Helm, Kubernetes manifests, and an operator.
+- Helm, an operator, and a managed Kubernetes platform. The Kustomize base and overlays in
+  [`deploy/k8s`](deploy/k8s) are a starting point, not a supported platform; see the
+  [Kubernetes guide](docs/kubernetes.md).
 - A production-grade dashboard user directory. `AUTH_USERS` is an environment list.
-- Published container images. Build them from the Dockerfiles.
+- Image signing and a tagged release. The [release workflow](.github/workflows/release.yml)
+  publishes GHCR images with SBOMs and provenance on a tag, but no release has been cut and the
+  images are not signed; see [release](docs/release.md).
 - A multi-host or managed-database topology in the repository. The production overlay is still a
   single host.
 
@@ -346,6 +352,8 @@ Before a production deployment, at minimum:
 - [Configuration](docs/configuration.md)
 - [Architecture](docs/architecture.md)
 - [Deployment](docs/deployment.md)
+- [Kubernetes](docs/kubernetes.md)
+- [Release](docs/release.md)
 - [Development](docs/development.md)
 - [Testing](docs/testing.md)
 - [Runbook](docs/runbook.md)

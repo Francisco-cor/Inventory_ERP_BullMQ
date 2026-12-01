@@ -1,8 +1,8 @@
 /// <reference types="vite/client" />
-import { useState, useCallback } from "react";
+import { useMemo, useState, useCallback } from "react";
 import { useSse } from "../hooks/useSse.js";
 import { useOrdersSla } from "../hooks/useOrders.js";
-import { useStockAlerts } from "../hooks/useStock.js";
+import { useStockAlerts, useStockLevels } from "../hooks/useStock.js";
 import { EventLog } from "../components/EventLog.js";
 import { OrdersTable } from "../components/OrdersTable.js";
 import { StockAlerts } from "../components/StockAlerts.js";
@@ -37,6 +37,19 @@ export function DashboardPage() {
   const { events, connected, clear } = useSse({ sseUrl: SSE_URL, onSlaWarning: handleSlaWarning });
   const { data: ordenes = [] } = useOrdersSla(API_BASE);
   const { data: alerts = [] } = useStockAlerts(API_BASE);
+  const { data: stockPage } = useStockLevels(API_BASE, 1, 100);
+  const thresholdByProduct = useMemo(
+    () => new Map(alerts.map((alert) => [alert.productoId, alert.umbral])),
+    [alerts]
+  );
+  const levels = useMemo(
+    () =>
+      (stockPage?.data ?? []).map((row) => {
+        const umbral = thresholdByProduct.get(row.productoId);
+        return umbral === undefined ? row : { ...row, umbral };
+      }),
+    [stockPage, thresholdByProduct]
+  );
 
   return (
     <div className="flex flex-col gap-4 p-4">
@@ -46,7 +59,7 @@ export function DashboardPage() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <SlaChart ordenes={ordenes} />
-        <StockLevelChart alerts={alerts} />
+        <StockLevelChart levels={levels} limit={10} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_360px]">

@@ -26,7 +26,8 @@ The development file [`docker-compose.dev.yml`](../docker-compose.dev.yml) mount
 runs the services with `tsx watch`. It publishes the service ports on the host and the dashboard on
 3000 and 5173. The observability file
 [`docker-compose.observability.yml`](../docker-compose.observability.yml) adds Prometheus,
-Alertmanager, Grafana, Loki, Tempo, and the OpenTelemetry collector. The external-secrets overlays
+Alertmanager, Grafana, Loki, Tempo, the OpenTelemetry collector, and Grafana Alloy (the Docker log
+collector that feeds Loki). The external-secrets overlays
 replace plain secret values with `*_FILE` variables. The production overlay
 [`docker-compose.prod.yml`](../docker-compose.prod.yml) removes the demo certificate generator,
 stops publishing PostgreSQL and Redis on the host, requires external secrets, and mounts real
@@ -43,6 +44,7 @@ Host port map:
 | 5433 to 5436           | PostgreSQL    | Bound to `127.0.0.1`, one port per data service.                                                                               |
 | 6379                   | Redis         | Bound to `127.0.0.1`.                                                                                                          |
 | 9090, 9093, 3100, 3200 | observability | Prometheus, Alertmanager, Loki, Tempo. Bound to `127.0.0.1`.                                                                   |
+| 12345                  | Alloy         | Log collector UI. Bound to `127.0.0.1`.                                                                                        |
 | 3005                   | Grafana       | Observability overlay. This collides with the dev `svc-auth` host port; do not run both stacks at once, or change one mapping. |
 | 4317, 4318             | OTLP          | Collector gRPC and HTTP.                                                                                                       |
 | 8888, 8889             | collector     | pprof and collector metrics.                                                                                                   |
@@ -143,12 +145,21 @@ overlay, in this order:
 
 ```bash
 export ERP_TLS_CERTS_DIR="$PWD/certs"   # contains server.crt and server.key
+export REDIS_PASSWORD="$(openssl rand -hex 32)"
 docker compose \
   -f docker-compose.yml \
   -f docker-compose.prod.yml \
   -f docker-compose.external-secrets.yml \
   up -d
 ```
+
+`REDIS_PASSWORD` is mandatory with the production overlay: Compose interpolates it with
+`${REDIS_PASSWORD:?}`, so `docker compose config` (and therefore `up`) fails before starting any
+container when it is unset. The overlay configures Redis with `--requirepass`, passes the same
+variable to the four Redis consumers, and makes the Redis healthcheck authenticate. If you also
+apply `docker-compose.external-secrets.yml`, keep the `redis_password` Docker secret and the
+`REDIS_PASSWORD` environment variable in sync: the services prefer the plain variable, while the
+external-secrets Redis container reads the secret file.
 
 What the overlay changes:
 
@@ -160,6 +171,8 @@ What the overlay changes:
 - The literal database passwords and `DATABASE_URL` values are unset. The external-secrets overlay
   supplies `POSTGRES_PASSWORD_FILE` and `DATABASE_URL_FILE`; without it the services fail at
   startup instead of silently using the demo passwords.
+- Redis requires authentication. `REDIS_PASSWORD` is interpolated with `:?`, so a missing value
+  aborts Compose instead of leaving Redis open on the internal network.
 - nginx depends only on the five services, not on `certgen`.
 - `ERP_CURRENCY` is interpolated for the four data services, defaulting to `USD`.
 
@@ -167,6 +180,21 @@ Prepare the external secret names listed in [Secrets](#secrets) before starting.
 still a single-host topology: PostgreSQL and Redis are containers on the same host, and there is no
 separate migration job. For a multi-host or managed-database deployment, use the
 [orchestrator requirements](#orchestrator-requirements).
+
+## Security headers and connection limits
+
+One component owns each policy, so a proxied response never carries contradictory duplicates:
+
+- The edge nginx sends the framing policy for the whole origin: a single `X-Frame-Options: DENY`
+  and a single `Content-Security-Policy` with `frame-ancestors 'none'`. The dashboard container no
+  longer emits either header; if you point `VITE_API_BASE` at another origin, add it to the edge
+  CSP `connect-src`.
+- The dashboard origin sets `Cache-Control: public, max-age=31536000, immutable` for the hashed
+  `/assets/` files, `no-cache` for `index.html` and the SPA fallback, and 404 (not the SPA shell)
+  for a missing asset. The edge passes these headers through.
+- `/api/v1/obs/events/stream` allows at most 5 concurrent SSE connections per IP
+  (`limit_conn sse 5`) plus the API rate limit with a short burst for reconnects. Excess
+  connections receive 429 instead of exhausting the nginx worker.
 
 ## Observability stack
 
@@ -181,6 +209,7 @@ URLs:
 - Grafana: <http://127.0.0.1:3005> (user `admin`, password from `GRAFANA_ADMIN_PASSWORD`)
 - Alertmanager: <http://127.0.0.1:9093>
 - Loki: <http://127.0.0.1:3100/ready>
+- Alloy: <http://127.0.0.1:12345> (log collection pipeline; see [runbook](runbook.md#logs-json-estructurados))
 - Tempo: <http://127.0.0.1:3200/status>
 
 There is no `admin/admin` default. Compose fails to start Grafana if `GRAFANA_ADMIN_PASSWORD` is
@@ -248,7 +277,9 @@ mounts the files at the declared paths), or write an equivalent file-based overl
 environment. This repository does not ship that alternative file.
 
 The base stack keeps development passwords for PostgreSQL and Redis. Do not deploy it with those
-values. To rotate the database passwords, update the PostgreSQL container variables and the
+values. The production overlay requires `REDIS_PASSWORD` in the environment; the external-secrets
+overlay's `redis_password` secret must contain the same value so the services (plain variable) and
+the Redis container (secret file) agree. To rotate the database passwords, update the PostgreSQL container variables and the
 matching service `DATABASE_URL` in the same deployment, then run the migration check.
 
 ## Migrations
@@ -301,7 +332,8 @@ Set the service variables per workload. In production, at minimum:
 - `JWT_SECRET` with at least 32 characters
 - `ADMIN_API_KEY` or `API_KEYS` with keys of at least 32 characters
 - `AUTH_USERS` if the dashboard login is enabled
-- `REDIS_HOST`, `REDIS_PORT`, and `REDIS_PASSWORD` as required by the Redis provider
+- `REDIS_HOST`, `REDIS_PORT`, and `REDIS_PASSWORD` as required by the Redis provider (the Compose
+  production overlay requires `REDIS_PASSWORD` unconditionally)
 - `PRODUCTOS_SERVICE_URL` for `svc-ordenes`
 - `SSE_ADAPTER=redis` when `svc-obs` has more than one replica
 

@@ -677,9 +677,15 @@ curl -s http://127.0.0.1:9090/api/v1/targets | jq '.data.activeTargets[] | {job:
 docker compose logs svc-obs | grep correlationId
 curl -s http://localhost:3001/metrics | head
 
-# Loki (si se envían logs vía Promtail o OTEL)
+# Loki: Alloy (docker-compose.observability.yml) envía el stdout de los
+# contenedores del stack con la etiqueta `service`; no hace falta Promtail.
+curl -s "http://127.0.0.1:3100/loki/api/v1/label/service/values" | jq .
 curl -G -s "http://127.0.0.1:3100/loki/api/v1/query_range" --data-urlencode 'query={service="svc-obs"}' | jq .
 # Grafana Explore → Loki → {service="svc-obs"} |= "error" | json
+
+# Si el panel está vacío: comprobar que Alloy está arriba y siguiendo targets.
+docker compose -f docker-compose.yml -f docker-compose.observability.yml logs --tail=50 alloy
+curl -s http://127.0.0.1:12345/api/v0/web/components | jq '.[] | select(.name=="loki.source.docker") | .health'
 ```
 
 ### Traces OTEL
@@ -713,7 +719,8 @@ open http://127.0.0.1:3005  # usuario admin + GRAFANA_ADMIN_PASSWORD
 
 `observability/prometheus/rules.yml` (8 reglas):
 
-- `HighDLQGrowth` (`increase(events_failed_total[5m])>5`)
+- `HighDLQGrowth` (`increase(events_dlq_total[5m])>5`). `events_failed_total` cuenta fallos del
+  bus (reintentos), no mensajes muertos; es otra serie.
 - `SLABreach` (`increase(sla_warnings_total[5m])>3`; contador instrumentado en el checker de `svc-obs`)
 - `OutboxLag` (`outbox_pending>100 or outbox_lag_seconds>30`)
 - `HighHttpErrorRate` (>5% 5xx)

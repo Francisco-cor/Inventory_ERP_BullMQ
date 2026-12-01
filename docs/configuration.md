@@ -26,22 +26,22 @@ secrets, the development certificates, and the ports this stack binds.
 These variables are validated by `@erp/env` for `svc-productos`, `svc-ordenes`, `svc-stock`, and
 `svc-obs`.
 
-| Variable                  | Default       | Required in production | Notes                                                                                    |
-| ------------------------- | ------------- | ---------------------- | ---------------------------------------------------------------------------------------- |
-| `NODE_ENV`                | `development` | Yes                    | `development`, `production`, or `test`. Production enables fail-closed checks.           |
-| `ERP_CURRENCY`            | `USD`         | No                     | ISO 4217 alpha-3 code. Uppercased and validated at startup. One currency per deployment. |
-| `PORT`                    | `3001`        | No                     | 1 to 65535. Compose sets 3001, 3002, 3003, and 3004 per service.                         |
-| `HOST`                    | `0.0.0.0`     | No                     | Listen address.                                                                          |
-| `DATABASE_URL`            | none          | Yes                    | PostgreSQL URL. Must start with `postgres://` or `postgresql://`.                        |
-| `REDIS_HOST`              | `redis`       | No                     | BullMQ and SSE fan-out.                                                                  |
-| `REDIS_PORT`              | `6379`        | No                     | 1 to 65535.                                                                              |
-| `REDIS_PASSWORD`          | empty         | If Redis requires auth | Optional password. Also available as `REDIS_PASSWORD_FILE`.                              |
-| `LOG_LEVEL`               | `info`        | No                     | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, or `silent`.                         |
-| `DB_POOL_MAX`             | `10`          | No                     | 1 to 100 connections per service.                                                        |
-| `DB_STATEMENT_TIMEOUT_MS` | `5000`        | No                     | 1000 to 60000.                                                                           |
-| `DB_IDLE_TX_TIMEOUT_MS`   | `30000`       | No                     | 1000 to 120000.                                                                          |
-| `DB_QUERY_TIMEOUT_MS`     | `5000`        | No                     | 1000 to 60000.                                                                           |
-| `RETENTION_DAYS`          | `90`          | No                     | 1 to 365. Used by retention jobs.                                                        |
+| Variable                  | Default       | Required in production             | Notes                                                                                                                   |
+| ------------------------- | ------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                | `development` | Yes                                | `development`, `production`, or `test`. Production enables fail-closed checks.                                          |
+| `ERP_CURRENCY`            | `USD`         | No                                 | ISO 4217 alpha-3 code. Uppercased and validated at startup. One currency per deployment.                                |
+| `PORT`                    | `3001`        | No                                 | 1 to 65535. Inside Compose the ports are fixed at 3001-3005 (see below).                                                |
+| `HOST`                    | `0.0.0.0`     | No                                 | Listen address.                                                                                                         |
+| `DATABASE_URL`            | none          | Yes                                | PostgreSQL URL. Must start with `postgres://` or `postgresql://`.                                                       |
+| `REDIS_HOST`              | `redis`       | No                                 | BullMQ and SSE fan-out.                                                                                                 |
+| `REDIS_PORT`              | `6379`        | No                                 | 1 to 65535.                                                                                                             |
+| `REDIS_PASSWORD`          | empty         | Yes with `docker-compose.prod.yml` | Optional in development. Also available as `REDIS_PASSWORD_FILE`; the production overlay fails fast when it is missing. |
+| `LOG_LEVEL`               | `info`        | No                                 | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, or `silent`.                                                        |
+| `DB_POOL_MAX`             | `10`          | No                                 | 1 to 100 connections per service.                                                                                       |
+| `DB_STATEMENT_TIMEOUT_MS` | `5000`        | No                                 | 1000 to 60000.                                                                                                          |
+| `DB_IDLE_TX_TIMEOUT_MS`   | `30000`       | No                                 | 1000 to 120000.                                                                                                         |
+| `DB_QUERY_TIMEOUT_MS`     | `5000`        | No                                 | 1000 to 60000.                                                                                                          |
+| `RETENTION_DAYS`          | `90`          | No                                 | 1 to 365. Used by retention jobs.                                                                                       |
 
 `svc-auth` uses `AuthEnvSchema`: `NODE_ENV`, `PORT` (default 3005), `HOST`, `LOG_LEVEL`, the auth
 and session variables below. It does not read `DATABASE_URL`, Redis, or `ERP_CURRENCY`.
@@ -56,7 +56,9 @@ the currency of an order.
 
 The project does not convert between currencies. Prices, totals, and the API `total` use major
 units as JSON numbers. Internal arithmetic uses integer cents to keep bounds and rounding
-explicit. The dashboard formatting is planned to become locale-aware; see
+explicit. The dashboard is locale-aware: [`dashboard/src/lib/format.ts`](../dashboard/src/lib/format.ts)
+formats money with `Intl.NumberFormat` in the selected UI locale (Spanish or English, detected from
+the browser and persisted), using the API `moneda` field and falling back to `ERP_CURRENCY`. See
 [ADR 013](adr/013-dinero-y-moneda.md).
 
 The Compose files interpolate `ERP_CURRENCY` as `${ERP_CURRENCY:-USD}` for the data services, so
@@ -67,15 +69,16 @@ deployment manifest. The default applies when it is absent.
 
 The full model is described in [ADR 012](adr/012-auth-tls.md) and [SECURITY.md](../SECURITY.md).
 
-| Variable                | Default              | Required in production         | Notes                                                                                                                                          |
-| ----------------------- | -------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ADMIN_API_KEY`         | empty                | One of this or `API_KEYS`      | Legacy API key with read, write, and admin scopes. Minimum 32 characters in production.                                                        |
-| `API_KEYS`              | empty                | One of this or `ADMIN_API_KEY` | JSON array of `{ "kid", "key", "scopes", "role"? }`. Keys need at least 32 characters in production.                                           |
-| `JWT_SECRET`            | empty                | Yes                            | Signs dashboard sessions and Bearer tokens. Minimum 32 characters.                                                                             |
-| `SESSION_TTL_SECONDS`   | `28800`              | No                             | 300 to 604800 (8 hours by default).                                                                                                            |
-| `SESSION_COOKIE_SECURE` | `true` in production | No                             | `true` or `false`. Keep `true` when nginx terminates TLS.                                                                                      |
-| `AUTH_USERS`            | empty                | For dashboard login            | JSON array of `{ "username", "role", "passwordHash" }`. Empty disables dashboard login.                                                        |
-| `CORS_ORIGIN`           | empty                | No                             | Comma-separated origins. Empty means no CORS in production and permissive CORS in development. Same-origin dashboard traffic does not need it. |
+| Variable                | Default              | Required in production         | Notes                                                                                                                                                     |
+| ----------------------- | -------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADMIN_API_KEY`         | empty                | One of this or `API_KEYS`      | Legacy API key with read, write, and admin scopes. Minimum 32 characters in production.                                                                   |
+| `API_KEYS`              | empty                | One of this or `ADMIN_API_KEY` | JSON array of `{ "kid", "key", "scopes", "role"? }`. Keys need at least 32 characters in production.                                                      |
+| `JWT_SECRET`            | empty                | Yes                            | Signs dashboard sessions and Bearer tokens. Minimum 32 characters.                                                                                        |
+| `SESSION_TTL_SECONDS`   | `28800`              | No                             | 300 to 604800 (8 hours by default).                                                                                                                       |
+| `SESSION_COOKIE_SECURE` | `true` in production | No                             | `true` or `false`. Keep `true` when nginx terminates TLS.                                                                                                 |
+| `AUTH_USERS`            | empty                | For dashboard login            | JSON array of `{ "username", "role", "passwordHash" }`. Empty disables dashboard login.                                                                   |
+| `CORS_ORIGIN`           | empty                | No                             | Comma-separated origins. Empty means no CORS in production and permissive CORS in development. Same-origin dashboard traffic does not need it.            |
+| `ALLOW_DEV_AUTH`        | `false`              | No (must stay `false`)         | Explicit development-only auth bypass. It is only honoured with `NODE_ENV=development`; keep it `false` in production. The dev overlay sets it to `true`. |
 
 ### API keys
 
@@ -147,15 +150,17 @@ them into the Compose definition.
 
 ## Event bus, outbox, and catalog
 
-| Variable                     | Default                         | Notes                                                                                                |
-| ---------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `EVENT_BUS_SERVICES`         | `svc-ordenes,svc-stock,svc-obs` | Fan-out destinations. List only services that run a consumer worker. `svc-productos` only publishes. |
-| `OUTBOX_POLL_INTERVAL_MS`    | `500`                           | 100 to 10000. Relay poll interval.                                                                   |
-| `OUTBOX_LEASE_MS`            | `30000`                         | 1000 to 300000. Lease for a claimed outbox row.                                                      |
-| `OUTBOX_MAX_ATTEMPTS`        | `20`                            | 1 to 1000. After this, the delivery moves to the outbox DLQ.                                         |
-| `PRODUCTOS_SERVICE_URL`      | `http://localhost:3001`         | `svc-ordenes` catalog dependency. Compose uses `http://svc-productos:3001`.                          |
-| `CATALOG_REQUEST_TIMEOUT_MS` | `1500`                          | 100 to 10000.                                                                                        |
-| `CATALOG_MAX_STALENESS_MS`   | `0`                             | Maximum age of a local catalog projection row before order creation returns 503. `0` disables it.    |
+| Variable                      | Default                         | Notes                                                                                                |
+| ----------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `EVENT_BUS_SERVICES`          | `svc-ordenes,svc-stock,svc-obs` | Fan-out destinations. List only services that run a consumer worker. `svc-productos` only publishes. |
+| `OUTBOX_POLL_INTERVAL_MS`     | `500`                           | 100 to 10000. Relay poll interval.                                                                   |
+| `OUTBOX_LEASE_MS`             | `30000`                         | 1000 to 300000. Lease for a claimed outbox row.                                                      |
+| `OUTBOX_MAX_ATTEMPTS`         | `20`                            | 1 to 1000. After this, the delivery moves to the outbox DLQ.                                         |
+| `PRODUCTOS_SERVICE_URL`       | `http://localhost:3001`         | `svc-ordenes` catalog dependency. Compose uses `http://svc-productos:3001`.                          |
+| `CATALOG_REQUEST_TIMEOUT_MS`  | `1500`                          | 100 to 10000.                                                                                        |
+| `CATALOG_PROJECTION_WAIT_MS`  | `1500`                          | Maximum wait for a missing projection row before order creation fails.                               |
+| `CATALOG_PROJECTION_RETRY_MS` | `100`                           | Wait between projection retries. Minimum 25.                                                         |
+| `CATALOG_MAX_STALENESS_MS`    | `0`                             | Maximum age of a local catalog projection row before order creation returns 503. `0` disables it.    |
 
 `CATALOG_MAX_STALENESS_MS` measures `NOW() - synced_at` on the orders projection. It is useful when
 the catalog changes regularly and a delayed `producto.actualizado` must block sales at a stale price.
@@ -196,40 +201,58 @@ inside the Docker network; do not publish that route.
 These variables are not part of the service schema. They configure Compose, the scripts, or the
 local test runners.
 
-| Variable                                                                | Default                                                                | Used by                                                             |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `COMPOSE_PROJECT_NAME`                                                  | `inventory-erp`                                                        | Compose project name.                                               |
-| `ERP_SECRET_PREFIX`                                                     | `inventory-erp`                                                        | Prefix for external secret names in the overlay.                    |
-| `GRAFANA_ADMIN_USER`                                                    | `admin`                                                                | Observability overlay.                                              |
-| `GRAFANA_ADMIN_PASSWORD`                                                | none, required                                                         | Observability overlay. Compose refuses to start Grafana without it. |
-| `ERP_TLS_CERTS_DIR`                                                     | `./certs`                                                              | Production overlay. Directory with `server.crt` and `server.key`.   |
-| `PRODUCTOS_DATABASE_URL`                                                | `postgres://productos_user:productos_pass@127.0.0.1:5433/productos_db` | `scripts/seed.sh`, `scripts/migrate.sh`, and host-side tooling.     |
-| `ORDENES_DATABASE_URL`                                                  | `postgres://ordenes_user:ordenes_pass@127.0.0.1:5434/ordenes_db`       | Same.                                                               |
-| `STOCK_DATABASE_URL`                                                    | `postgres://stock_user:stock_pass@127.0.0.1:5435/stock_db`             | Same.                                                               |
-| `OBS_DATABASE_URL`                                                      | `postgres://obs_user:obs_pass@127.0.0.1:5436/obs_db`                   | Same.                                                               |
-| `PRODUCTOS_DB_NAME`, `PRODUCTOS_DB_USER`, `PRODUCTOS_DB_PASS`           | `productos_db`, `productos_user`, `productos_pass`                     | `scripts/backup.sh`, `scripts/restore.sh`.                          |
-| `ORDENES_DB_*`, `STOCK_DB_*`, `OBS_DB_*`                                | matching `*_db`, `*_user`, `*_pass`                                    | Same.                                                               |
-| `PORT_PRODUCTOS`, `PORT_ORDENES`, `PORT_STOCK`, `PORT_OBS`, `PORT_AUTH` | 3001 to 3005                                                           | Compose interpolates each service `PORT` from these values.         |
-| `CHOKIDAR_USEPOLLING`, `CHOKIDAR_INTERVAL`                              | empty, `300`                                                           | Development overlay file watching.                                  |
-| `VITE_PROXY_TARGET`                                                     | `https://nginx`                                                        | Development dashboard proxy.                                        |
-| `NODE_EXTRA_CA_CERTS`                                                   | empty                                                                  | Node clients that need to trust the local development CA.           |
-| `ERP_BASE_URL`                                                          | `https://localhost`                                                    | E2E tests and load tests.                                           |
-| `ERP_API_KEY`                                                           | empty                                                                  | E2E tests and `make chaos-scale`.                                   |
-| `ERP_CA_CERT`                                                           | `../../nginx/certs/ca.crt`                                             | E2E tests, relative to `tests/e2e`.                                 |
+| Variable                                                      | Default                                                                | Used by                                                                                                                      |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `COMPOSE_PROJECT_NAME`                                        | `inventory-erp`                                                        | Compose project name.                                                                                                        |
+| `ERP_SECRET_PREFIX`                                           | `inventory-erp`                                                        | Prefix for external secret names in the overlay.                                                                             |
+| `GRAFANA_ADMIN_USER`                                          | `admin`                                                                | Observability overlay.                                                                                                       |
+| `GRAFANA_ADMIN_PASSWORD`                                      | none, required                                                         | Observability overlay. Compose refuses to start Grafana without it.                                                          |
+| `ERP_TLS_CERTS_DIR`                                           | `./certs`                                                              | Production overlay. Directory with `server.crt` and `server.key`.                                                            |
+| `PRODUCTOS_DATABASE_URL`                                      | `postgres://productos_user:productos_pass@127.0.0.1:5433/productos_db` | `scripts/seed.sh`, `scripts/migrate.sh`, and host-side tooling.                                                              |
+| `ORDENES_DATABASE_URL`                                        | `postgres://ordenes_user:ordenes_pass@127.0.0.1:5434/ordenes_db`       | Same.                                                                                                                        |
+| `STOCK_DATABASE_URL`                                          | `postgres://stock_user:stock_pass@127.0.0.1:5435/stock_db`             | Same.                                                                                                                        |
+| `OBS_DATABASE_URL`                                            | `postgres://obs_user:obs_pass@127.0.0.1:5436/obs_db`                   | Same.                                                                                                                        |
+| `PRODUCTOS_DB_NAME`, `PRODUCTOS_DB_USER`, `PRODUCTOS_DB_PASS` | `productos_db`, `productos_user`, `productos_pass`                     | `scripts/backup.sh`, `scripts/restore.sh`.                                                                                   |
+| `ORDENES_DB_*`, `STOCK_DB_*`, `OBS_DB_*`                      | matching `*_db`, `*_user`, `*_pass`                                    | Same.                                                                                                                        |
+| `CHOKIDAR_USEPOLLING`, `CHOKIDAR_INTERVAL`                    | empty, `300`                                                           | Development overlay file watching.                                                                                           |
+| `VITE_API_BASE`                                               | empty (same-origin)                                                    | Dashboard build-time API origin. Vite exposes `VITE_*` from `dashboard/.env`; the dashboard image bakes it in at build time. |
+| `VITE_PROXY_TARGET`                                           | `https://localhost`                                                    | Development dashboard proxy target (the dev Compose overlay sets `https://nginx`).                                           |
+| `NODE_EXTRA_CA_CERTS`                                         | empty                                                                  | Node clients that need to trust the local development CA.                                                                    |
+| `ERP_BASE_URL`                                                | `https://localhost`                                                    | E2E tests and load tests.                                                                                                    |
+| `ERP_API_KEY`                                                 | empty                                                                  | E2E tests and `make chaos-scale`.                                                                                            |
+| `ERP_CA_CERT`                                                 | `../../nginx/certs/ca.crt`                                             | E2E tests, relative to `tests/e2e`.                                                                                          |
+
+The internal service ports are fixed: Compose runs `svc-productos`, `svc-ordenes`, `svc-stock`,
+`svc-obs`, and `svc-auth` on 3001-3005, the healthchecks probe those ports, and the nginx upstream
+uses them. `PORT` remains supported only when a service runs outside Compose; changing it inside
+the stack breaks the healthchecks and the proxy. The old `PORT_*` variables were removed from the
+contract because setting them never worked end to end.
+
+### Dashboard build-time variables
+
+The dashboard is a separate npm project with its own lockfile and build. Vite loads `VITE_*`
+variables from `dashboard/.env` (or the shell) when it builds, and bakes them into the bundle.
+[`dashboard/.env.example`](../dashboard/.env.example) documents them.
+
+`VITE_API_BASE` is the API origin. The default is empty, which means same-origin: nginx serves the
+SPA and proxies `/api/*` to the services. Set it only when the API is on a different origin; in
+that case add the origin to the edge CSP `connect-src` (`nginx/nginx.conf`) and to `CORS_ORIGIN`
+of the services.
+The old `vite.config.ts` `define` read `process.env`, which ignored `dashboard/.env`; it was
+removed in this iteration.
 
 ### Direct reads outside the schema
 
 A few variables are read directly by code and are not validated at startup. A typo falls back to a
-default instead of failing fast.
+default instead of failing fast. The catalog projection variables (`CATALOG_PROJECTION_WAIT_MS`,
+`CATALOG_PROJECTION_RETRY_MS`, `CATALOG_MAX_STALENESS_MS`) and `ALLOW_DEV_AUTH` are validated by
+`@erp/env` as of this iteration and are no longer direct reads.
 
-| Variable                      | Default                            | Read by                           |
-| ----------------------------- | ---------------------------------- | --------------------------------- |
-| `CATALOG_PROJECTION_WAIT_MS`  | `1500`                             | `svc-ordenes` catalog read model. |
-| `CATALOG_PROJECTION_RETRY_MS` | `100`                              | Same.                             |
-| `CATALOG_MAX_STALENESS_MS`    | `0`                                | Same (0 disables).                |
-| `PRODUCTOS_HEALTH_URL`        | `http://svc-productos:3001/health` | `svc-obs` aggregate health.       |
-| `ORDENES_HEALTH_URL`          | `http://svc-ordenes:3002/health`   | Same.                             |
-| `STOCK_HEALTH_URL`            | `http://svc-stock:3003/health`     | Same.                             |
+| Variable               | Default                            | Read by                     |
+| ---------------------- | ---------------------------------- | --------------------------- |
+| `PRODUCTOS_HEALTH_URL` | `http://svc-productos:3001/health` | `svc-obs` aggregate health. |
+| `ORDENES_HEALTH_URL`   | `http://svc-ordenes:3002/health`   | Same.                       |
+| `STOCK_HEALTH_URL`     | `http://svc-stock:3003/health`     | Same.                       |
 
 ## Production checklist
 

@@ -27,6 +27,13 @@
 # overrides and needs docker-compose.yml. Do not enable the "dev" profile in
 # production; it would start certgen and overwrite the real certificates.
 
+# The production overlay requires a Redis password. The `${REDIS_PASSWORD:?}`
+# interpolation aborts `docker compose config` (and therefore `up`) before any
+# container starts when it is missing, instead of leaving Redis open on the
+# internal network. Keep the value out of the command line: the container shell
+# expands $$REDIS_PASSWORD at runtime.
+x-required-redis-password: &required-redis-password ${REDIS_PASSWORD:?REDIS_PASSWORD is required by docker-compose.prod.yml; export it or use the external-secrets overlay}
+
 services:
   certgen:
     profiles: ["dev"]
@@ -54,26 +61,38 @@ services:
   redis:
     ports: !override []
     environment:
-      REDIS_PASSWORD: null
+      REDIS_PASSWORD: *required-redis-password
+    command:
+      - sh
+      - -c
+      - >-
+        exec redis-server --appendonly yes --maxmemory 256mb
+        --maxmemory-policy noeviction --requirepass "$$REDIS_PASSWORD"
+    healthcheck:
+      test: ["CMD-SHELL", 'redis-cli --no-auth-warning -a "$$REDIS_PASSWORD" ping | grep -q PONG']
 
   svc-productos:
     environment:
       DATABASE_URL: null
+      REDIS_PASSWORD: *required-redis-password
       ERP_CURRENCY: ${ERP_CURRENCY:-USD}
 
   svc-ordenes:
     environment:
       DATABASE_URL: null
+      REDIS_PASSWORD: *required-redis-password
       ERP_CURRENCY: ${ERP_CURRENCY:-USD}
 
   svc-stock:
     environment:
       DATABASE_URL: null
+      REDIS_PASSWORD: *required-redis-password
       ERP_CURRENCY: ${ERP_CURRENCY:-USD}
 
   svc-obs:
     environment:
       DATABASE_URL: null
+      REDIS_PASSWORD: *required-redis-password
       ERP_CURRENCY: ${ERP_CURRENCY:-USD}
 
   nginx:

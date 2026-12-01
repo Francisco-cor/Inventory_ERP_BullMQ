@@ -5,20 +5,11 @@ import { TableSkeleton } from "../components/ui/skeleton.js";
 import { Badge } from "../components/ui/badge.js";
 import { useI18n } from "../i18n/index.js";
 import { formatMoney } from "../lib/format.js";
-import type { Product } from "../types.js";
 
 const API_BASE: string = import.meta.env.VITE_API_BASE ?? "";
 
 export function ProductsPage() {
-  const {
-    data: products = [],
-    isLoading,
-    error,
-  } = useProducts(API_BASE) as {
-    data: Product[];
-    isLoading: boolean;
-    error: Error | null;
-  };
+  const { data: products = [], isLoading, error } = useProducts(API_BASE);
   const { t, locale } = useI18n();
 
   return (
@@ -59,7 +50,7 @@ export function ProductsPage() {
                       <td className="px-4 py-2 text-xs font-mono">{p.sku}</td>
                       <td className="px-4 py-2 text-xs">{p.nombre}</td>
                       <td className="px-4 py-2 text-xs">
-                        {formatMoney(Number(p.precio), p.moneda, locale)}
+                        {formatMoney(p.precio, p.moneda, locale)}
                       </td>
                       <td className="px-4 py-2">
                         <Badge variant="secondary">{p.unidad}</Badge>

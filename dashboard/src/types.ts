@@ -54,7 +54,7 @@ export interface Product {
   sku: string;
   nombre: string;
   descripcion?: string | null;
-  precio: number | string;
+  precio: number;
   moneda?: string;
   unidad: string;
   activo: boolean;

@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useOrdersSla } from "../hooks/useOrders.js";
 import { Card, CardHeader, CardTitle, CardContent } from "./ui/card.js";
 import { Badge } from "./ui/badge.js";
@@ -32,7 +32,6 @@ interface Props {
 
 export function OrdersTable({ apiBase, slaWarningIds }: Props) {
   const { data: ordenes = [], isLoading, error, refetch } = useOrdersSla(apiBase);
-  const navigate = useNavigate();
   const { t, locale } = useI18n();
 
   const displayed = ordenes.map((o) => ({
@@ -100,23 +99,20 @@ export function OrdersTable({ apiBase, slaWarningIds }: Props) {
                   return (
                     <tr
                       key={o.ordenId}
-                      role="link"
-                      tabIndex={0}
-                      aria-label={t("orders.openAria", { id: o.ordenId })}
-                      onClick={() => navigate(`/ordenes/${o.ordenId}`)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          navigate(`/ordenes/${o.ordenId}`);
-                        }
-                      }}
                       className={cn(
-                        "cursor-pointer border-b border-[#21262d] hover:bg-accent/50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                        "border-b border-[#21262d] transition-colors hover:bg-accent/50",
                         isSla && "bg-red-950/20"
                       )}
                     >
                       <td className="px-4 py-2 text-xs">
-                        <code className="text-xs">{o.ordenId.slice(0, 13)}…</code>
+                        <Link
+                          to={`/ordenes/${o.ordenId}`}
+                          aria-label={t("orders.openAria", { id: o.ordenId })}
+                          title={o.ordenId}
+                          className="font-mono text-xs text-primary underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                          {o.ordenId.slice(0, 13)}…
+                        </Link>
                       </td>
                       <td className="px-4 py-2">
                         <Badge
