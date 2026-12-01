@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { pool, rollbackTransaction } from "../db/pool.js";
 import { publishEvent } from "../events/publisher.js";
 import { CrearProductoSchema, ActualizarProductoSchema } from "../domain/producto.schema.js";
+import { buildProductoUpdatePlan, UnknownProductoFieldError } from "../domain/producto-update.js";
 import {
   toProductoActualizadoEvent,
   toProductoCreadoEvent,
@@ -222,17 +223,24 @@ export async function productosRoutes(app: FastifyInstance) {
       }
 
       const cambios = parsed.data;
-      const setClauses: string[] = [];
-      const values: unknown[] = [];
-      let i = 1;
-
-      for (const [key, value] of Object.entries(cambios)) {
-        if (value !== undefined) {
-          const col = key.replace(/([A-Z])/g, "_$1").toLowerCase();
-          setClauses.push(`${col} = $${i++}`);
-          values.push(value);
+      let plan: ReturnType<typeof buildProductoUpdatePlan>;
+      try {
+        plan = buildProductoUpdatePlan(cambios);
+      } catch (err) {
+        if (err instanceof UnknownProductoFieldError) {
+          return reply.status(400).send({
+            error: "ValidationError",
+            message: err.message,
+            statusCode: 400,
+            timestamp: new Date().toISOString(),
+          });
         }
+        throw err;
       }
+      const { columns } = plan;
+      const values: unknown[] = [...plan.values];
+      const setClauses = columns.map((col, index) => `${col} = $${index + 1}`);
+      const idPlaceholder = columns.length + 1;
 
       if (setClauses.length === 0) {
         return reply.status(400).send({
@@ -248,7 +256,7 @@ export async function productosRoutes(app: FastifyInstance) {
       try {
         await client.query("BEGIN");
         const { rows } = await client.query(
-          `UPDATE productos SET ${setClauses.join(", ")} WHERE id = $${i} RETURNING *`,
+          `UPDATE productos SET ${setClauses.join(", ")} WHERE id = $${idPlaceholder} RETURNING *`,
           values
         );
 
