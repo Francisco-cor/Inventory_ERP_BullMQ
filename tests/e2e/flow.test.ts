@@ -451,7 +451,21 @@ describe("ERP — authentication edge", () => {
       .post("/api/v1/productos")
       .send({ sku: `E2E-NOAUTH-${Date.now()}`, nombre: "Sin auth", precio: 1 })
       .expect(401);
-    await api.post("/api/v1/ordenes").send({ lineas: [] }).expect(401);
+    // A schema-valid body is required: Fastify validates the payload before the
+    // auth preHandler runs, so an empty body would answer 400 instead of 401.
+    await api
+      .post("/api/v1/ordenes")
+      .send({
+        lineas: [
+          {
+            productoId: "11111111-1111-4111-8111-111111111001",
+            sku: "E2E-NOAUTH",
+            cantidad: 1,
+            precioUnitario: 1,
+          },
+        ],
+      })
+      .expect(401);
   });
 });
 
