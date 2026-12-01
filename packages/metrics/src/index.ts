@@ -13,6 +13,7 @@ export interface ServiceMetrics {
   eventsUnsupportedVersion: client.Counter<string>;
   eventsDlq: client.Counter<string>;
   eventsBusErrors: client.Counter<string>;
+  outboxMetricsScrapeFailed: client.Counter<string>;
   outboxPending: client.Gauge<string>;
   outboxLag: client.Gauge<string>;
   outboxDeliveryPending: client.Gauge<string>;
@@ -86,6 +87,13 @@ export function createMetrics(service: string): ServiceMetrics {
     name: "events_bus_errors_total",
     help: "Errors emitted by BullMQ Queue/Worker connections",
     labelNames: ["service"] as const,
+    registers: [registry],
+  });
+
+  const outboxMetricsScrapeFailed = new client.Counter({
+    name: "outbox_metrics_scrape_failed_total",
+    help: "Outbox metric scrapes that failed (DB unavailable); the gauge is left unset",
+    labelNames: ["service", "metric"] as const,
     registers: [registry],
   });
 
@@ -184,6 +192,7 @@ export function createMetrics(service: string): ServiceMetrics {
     eventsUnsupportedVersion,
     eventsDlq,
     eventsBusErrors,
+    outboxMetricsScrapeFailed,
     outboxPending,
     outboxLag,
     outboxDeliveryPending,
@@ -253,11 +262,16 @@ export function startMetricsUpdater(
       waitingCount: number;
       breakerState?: string;
     };
-    getOutboxPending?: () => Promise<number>;
-    getOutboxLag?: () => Promise<number>;
-    getOutboxDeliveryMetrics?: () => Promise<
-      Array<{ destination: string; pending: number; lagSeconds: number; dlq: number }>
-    >;
+    // `null` significa "no se pudo leer" (DB caída): la serie no se actualiza
+    // y se incrementa outbox_metrics_scrape_failed_total. Nunca se publica 0.
+    getOutboxPending?: () => Promise<number | null>;
+    getOutboxLag?: () => Promise<number | null>;
+    getOutboxDeliveryMetrics?: () => Promise<Array<{
+      destination: string;
+      pending: number;
+      lagSeconds: number;
+      dlq: number;
+    }> | null>;
     getSseClients?: () => number;
     getEventBusMetrics?: () => {
       published: number;
@@ -286,15 +300,29 @@ export function startMetricsUpdater(
       }
       if (getters.getOutboxPending) {
         const pending = await getters.getOutboxPending();
-        metrics.outboxPending.set({ service }, pending);
+        if (pending === null) {
+          metrics.outboxMetricsScrapeFailed.inc({ service, metric: "outbox_pending" });
+        } else {
+          metrics.outboxPending.set({ service }, pending);
+        }
       }
       if (getters.getOutboxLag) {
         const lag = await getters.getOutboxLag();
-        metrics.outboxLag.set({ service }, lag);
+        if (lag === null) {
+          metrics.outboxMetricsScrapeFailed.inc({ service, metric: "outbox_lag" });
+        } else {
+          metrics.outboxLag.set({ service }, lag);
+        }
       }
       if (getters.getOutboxDeliveryMetrics) {
         const deliveryMetrics = await getters.getOutboxDeliveryMetrics();
-        for (const delivery of deliveryMetrics) {
+        if (deliveryMetrics === null) {
+          metrics.outboxMetricsScrapeFailed.inc({
+            service,
+            metric: "outbox_delivery",
+          });
+        }
+        for (const delivery of deliveryMetrics ?? []) {
           const labels = { service, destination: delivery.destination };
           metrics.outboxDeliveryPending.set(labels, delivery.pending);
           metrics.outboxDeliveryLag.set(labels, delivery.lagSeconds);

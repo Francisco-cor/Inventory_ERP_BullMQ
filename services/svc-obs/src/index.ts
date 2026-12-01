@@ -153,7 +153,7 @@ async function bootstrap(): Promise<void> {
         );
         return rows[0].pending as number;
       } catch {
-        return 0;
+        return null;
       }
     },
     getOutboxLag: async () => {
@@ -161,9 +161,11 @@ async function bootstrap(): Promise<void> {
         const { rows } = await pool.query(
           "SELECT EXTRACT(EPOCH FROM (NOW() - MIN(created_at)))::int AS lag FROM outbox WHERE published_at IS NULL AND estado = 'pending'"
         );
+        // Sin filas pendientes el lag es 0 (dato válido); si la consulta falla
+        // el getter devuelve null y el updater cuenta el fallo.
         return (rows[0].lag as number) ?? 0;
       } catch {
-        return 0;
+        return null;
       }
     },
     getOutboxDeliveryMetrics: async () => {
@@ -178,7 +180,7 @@ async function bootstrap(): Promise<void> {
         );
         return rows;
       } catch {
-        return [];
+        return null;
       }
     },
     getSseClients: () => clientCount(),
