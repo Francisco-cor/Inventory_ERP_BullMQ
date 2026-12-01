@@ -26,22 +26,22 @@ secrets, the development certificates, and the ports this stack binds.
 These variables are validated by `@erp/env` for `svc-productos`, `svc-ordenes`, `svc-stock`, and
 `svc-obs`.
 
-| Variable                  | Default       | Required in production | Notes                                                                                    |
-| ------------------------- | ------------- | ---------------------- | ---------------------------------------------------------------------------------------- |
-| `NODE_ENV`                | `development` | Yes                    | `development`, `production`, or `test`. Production enables fail-closed checks.           |
-| `ERP_CURRENCY`            | `USD`         | No                     | ISO 4217 alpha-3 code. Uppercased and validated at startup. One currency per deployment. |
-| `PORT`                    | `3001`        | No                     | 1 to 65535. Inside Compose the ports are fixed at 3001-3005 (see below).                 |
-| `HOST`                    | `0.0.0.0`     | No                     | Listen address.                                                                          |
-| `DATABASE_URL`            | none          | Yes                    | PostgreSQL URL. Must start with `postgres://` or `postgresql://`.                        |
-| `REDIS_HOST`              | `redis`       | No                     | BullMQ and SSE fan-out.                                                                  |
-| `REDIS_PORT`              | `6379`        | No                     | 1 to 65535.                                                                              |
-| `REDIS_PASSWORD`          | empty         | If Redis requires auth | Optional password. Also available as `REDIS_PASSWORD_FILE`.                              |
-| `LOG_LEVEL`               | `info`        | No                     | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, or `silent`.                         |
-| `DB_POOL_MAX`             | `10`          | No                     | 1 to 100 connections per service.                                                        |
-| `DB_STATEMENT_TIMEOUT_MS` | `5000`        | No                     | 1000 to 60000.                                                                           |
-| `DB_IDLE_TX_TIMEOUT_MS`   | `30000`       | No                     | 1000 to 120000.                                                                          |
-| `DB_QUERY_TIMEOUT_MS`     | `5000`        | No                     | 1000 to 60000.                                                                           |
-| `RETENTION_DAYS`          | `90`          | No                     | 1 to 365. Used by retention jobs.                                                        |
+| Variable                  | Default       | Required in production             | Notes                                                                                                                   |
+| ------------------------- | ------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                | `development` | Yes                                | `development`, `production`, or `test`. Production enables fail-closed checks.                                          |
+| `ERP_CURRENCY`            | `USD`         | No                                 | ISO 4217 alpha-3 code. Uppercased and validated at startup. One currency per deployment.                                |
+| `PORT`                    | `3001`        | No                                 | 1 to 65535. Inside Compose the ports are fixed at 3001-3005 (see below).                                                |
+| `HOST`                    | `0.0.0.0`     | No                                 | Listen address.                                                                                                         |
+| `DATABASE_URL`            | none          | Yes                                | PostgreSQL URL. Must start with `postgres://` or `postgresql://`.                                                       |
+| `REDIS_HOST`              | `redis`       | No                                 | BullMQ and SSE fan-out.                                                                                                 |
+| `REDIS_PORT`              | `6379`        | No                                 | 1 to 65535.                                                                                                             |
+| `REDIS_PASSWORD`          | empty         | Yes with `docker-compose.prod.yml` | Optional in development. Also available as `REDIS_PASSWORD_FILE`; the production overlay fails fast when it is missing. |
+| `LOG_LEVEL`               | `info`        | No                                 | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, or `silent`.                                                        |
+| `DB_POOL_MAX`             | `10`          | No                                 | 1 to 100 connections per service.                                                                                       |
+| `DB_STATEMENT_TIMEOUT_MS` | `5000`        | No                                 | 1000 to 60000.                                                                                                          |
+| `DB_IDLE_TX_TIMEOUT_MS`   | `30000`       | No                                 | 1000 to 120000.                                                                                                         |
+| `DB_QUERY_TIMEOUT_MS`     | `5000`        | No                                 | 1000 to 60000.                                                                                                          |
+| `RETENTION_DAYS`          | `90`          | No                                 | 1 to 365. Used by retention jobs.                                                                                       |
 
 `svc-auth` uses `AuthEnvSchema`: `NODE_ENV`, `PORT` (default 3005), `HOST`, `LOG_LEVEL`, the auth
 and session variables below. It does not read `DATABASE_URL`, Redis, or `ERP_CURRENCY`.

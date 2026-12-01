@@ -145,12 +145,21 @@ overlay, in this order:
 
 ```bash
 export ERP_TLS_CERTS_DIR="$PWD/certs"   # contains server.crt and server.key
+export REDIS_PASSWORD="$(openssl rand -hex 32)"
 docker compose \
   -f docker-compose.yml \
   -f docker-compose.prod.yml \
   -f docker-compose.external-secrets.yml \
   up -d
 ```
+
+`REDIS_PASSWORD` is mandatory with the production overlay: Compose interpolates it with
+`${REDIS_PASSWORD:?}`, so `docker compose config` (and therefore `up`) fails before starting any
+container when it is unset. The overlay configures Redis with `--requirepass`, passes the same
+variable to the four Redis consumers, and makes the Redis healthcheck authenticate. If you also
+apply `docker-compose.external-secrets.yml`, keep the `redis_password` Docker secret and the
+`REDIS_PASSWORD` environment variable in sync: the services prefer the plain variable, while the
+external-secrets Redis container reads the secret file.
 
 What the overlay changes:
 
@@ -162,6 +171,8 @@ What the overlay changes:
 - The literal database passwords and `DATABASE_URL` values are unset. The external-secrets overlay
   supplies `POSTGRES_PASSWORD_FILE` and `DATABASE_URL_FILE`; without it the services fail at
   startup instead of silently using the demo passwords.
+- Redis requires authentication. `REDIS_PASSWORD` is interpolated with `:?`, so a missing value
+  aborts Compose instead of leaving Redis open on the internal network.
 - nginx depends only on the five services, not on `certgen`.
 - `ERP_CURRENCY` is interpolated for the four data services, defaulting to `USD`.
 
@@ -251,7 +262,9 @@ mounts the files at the declared paths), or write an equivalent file-based overl
 environment. This repository does not ship that alternative file.
 
 The base stack keeps development passwords for PostgreSQL and Redis. Do not deploy it with those
-values. To rotate the database passwords, update the PostgreSQL container variables and the
+values. The production overlay requires `REDIS_PASSWORD` in the environment; the external-secrets
+overlay's `redis_password` secret must contain the same value so the services (plain variable) and
+the Redis container (secret file) agree. To rotate the database passwords, update the PostgreSQL container variables and the
 matching service `DATABASE_URL` in the same deployment, then run the migration check.
 
 ## Migrations
@@ -304,7 +317,8 @@ Set the service variables per workload. In production, at minimum:
 - `JWT_SECRET` with at least 32 characters
 - `ADMIN_API_KEY` or `API_KEYS` with keys of at least 32 characters
 - `AUTH_USERS` if the dashboard login is enabled
-- `REDIS_HOST`, `REDIS_PORT`, and `REDIS_PASSWORD` as required by the Redis provider
+- `REDIS_HOST`, `REDIS_PORT`, and `REDIS_PASSWORD` as required by the Redis provider (the Compose
+  production overlay requires `REDIS_PASSWORD` unconditionally)
 - `PRODUCTOS_SERVICE_URL` for `svc-ordenes`
 - `SSE_ADAPTER=redis` when `svc-obs` has more than one replica
 
