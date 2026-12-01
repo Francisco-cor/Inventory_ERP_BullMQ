@@ -17,6 +17,7 @@ import { initSseBroker, closeSseBroker, clientCount } from "./sse/broker.js";
 import { randomUUID } from "node:crypto";
 import { isShuttingDown as _isShuttingDown, setShuttingDown } from "./state.js";
 import { createLogger, correlationStore, normalizeCorrelationId } from "@erp/logger";
+import { attachBusErrorHandler } from "@erp/event-bus";
 import "./config.js";
 import {
   createMetrics,
@@ -125,6 +126,7 @@ async function bootstrap(): Promise<void> {
         password: process.env.REDIS_PASSWORD || undefined,
       },
     });
+    attachBusErrorHandler(q, { logger: app.log, label: `bull-board:${q.name}` });
     createBullBoard({ queues: [new BullMQAdapter(q)], serverAdapter });
     await app.register(async (adminApp) => {
       adminApp.addHook("preHandler", requireAdmin);

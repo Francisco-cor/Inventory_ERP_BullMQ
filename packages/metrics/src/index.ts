@@ -12,6 +12,7 @@ export interface ServiceMetrics {
   eventsFailed: client.Counter<string>;
   eventsUnsupportedVersion: client.Counter<string>;
   eventsDlq: client.Counter<string>;
+  eventsBusErrors: client.Counter<string>;
   outboxPending: client.Gauge<string>;
   outboxLag: client.Gauge<string>;
   outboxDeliveryPending: client.Gauge<string>;
@@ -77,6 +78,13 @@ export function createMetrics(service: string): ServiceMetrics {
   const eventsDlq = new client.Counter({
     name: "events_dlq_total",
     help: "Events moved permanently to the DLQ",
+    labelNames: ["service"] as const,
+    registers: [registry],
+  });
+
+  const eventsBusErrors = new client.Counter({
+    name: "events_bus_errors_total",
+    help: "Errors emitted by BullMQ Queue/Worker connections",
     labelNames: ["service"] as const,
     registers: [registry],
   });
@@ -175,6 +183,7 @@ export function createMetrics(service: string): ServiceMetrics {
     eventsFailed,
     eventsUnsupportedVersion,
     eventsDlq,
+    eventsBusErrors,
     outboxPending,
     outboxLag,
     outboxDeliveryPending,
@@ -256,6 +265,7 @@ export function startMetricsUpdater(
       failed: number;
       unsupportedVersion: number;
       dlq: number;
+      errors?: number;
       byEvent?: Record<string, { published: number; consumed: number; failed: number }>;
     };
   },
@@ -302,6 +312,7 @@ export function startMetricsUpdater(
           failed: 0,
           unsupportedVersion: 0,
           dlq: 0,
+          errors: 0,
           byEvent: {},
         };
         const currentByEvent = current.byEvent ?? {};
@@ -354,7 +365,16 @@ export function startMetricsUpdater(
           current.unsupportedVersion - previous.unsupportedVersion
         );
         incrementCounter(metrics.eventsDlq, { service }, current.dlq - previous.dlq);
-        eventBusMetricSnapshots.set(service, { ...current, byEvent: currentByEvent });
+        incrementCounter(
+          metrics.eventsBusErrors,
+          { service },
+          (current.errors ?? 0) - (previous.errors ?? 0)
+        );
+        eventBusMetricSnapshots.set(service, {
+          ...current,
+          errors: current.errors ?? 0,
+          byEvent: currentByEvent,
+        });
       }
     } catch {
       // ignore updater errors
@@ -370,6 +390,7 @@ const eventBusMetricSnapshots = new Map<
     failed: number;
     unsupportedVersion: number;
     dlq: number;
+    errors: number;
     byEvent: Record<string, { published: number; consumed: number; failed: number }>;
   }
 >();
