@@ -38,7 +38,7 @@ services:
     environment:
       NODE_ENV: development
       ALLOW_DEV_AUTH: "true"
-      PORT: ${PORT_PRODUCTOS:-3001}
+      PORT: "3001"
       DATABASE_URL: postgres://productos_user:productos_pass@postgres-productos:5432/productos_db
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
@@ -117,7 +117,7 @@ services:
     environment:
       NODE_ENV: development
       ALLOW_DEV_AUTH: "true"
-      PORT: ${PORT_ORDENES:-3002}
+      PORT: "3002"
       DATABASE_URL: postgres://ordenes_user:ordenes_pass@postgres-ordenes:5432/ordenes_db
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
@@ -195,7 +195,7 @@ services:
     environment:
       NODE_ENV: development
       ALLOW_DEV_AUTH: "true"
-      PORT: ${PORT_STOCK:-3003}
+      PORT: "3003"
       DATABASE_URL: postgres://stock_user:stock_pass@postgres-stock:5432/stock_db
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
@@ -272,7 +272,7 @@ services:
     environment:
       NODE_ENV: development
       ALLOW_DEV_AUTH: "true"
-      PORT: ${PORT_OBS:-3004}
+      PORT: "3004"
       DATABASE_URL: postgres://obs_user:obs_pass@postgres-obs:5432/obs_db
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
@@ -340,7 +340,7 @@ services:
     environment:
       NODE_ENV: development
       ALLOW_DEV_AUTH: "true"
-      PORT: ${PORT_AUTH:-3005}
+      PORT: "3005"
       JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-0123456789abcdef0123456789}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key-0123456789abcdef}
       AUTH_USERS: ${AUTH_USERS:-}
