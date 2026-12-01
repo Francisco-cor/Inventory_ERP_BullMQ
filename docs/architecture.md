@@ -261,7 +261,8 @@ SSE clients, and order confirmation latency.
 
 OpenTelemetry is optional. With `OTEL_ENABLED=true` and an OTLP endpoint, the services export
 traces to the collector. The base Compose file defaults `OTEL_ENABLED` to `false`; the observability overlay
-adds the collector, Tempo, Loki, Prometheus, Alertmanager, and Grafana. The local stack is for
+adds the collector, Tempo, Loki, Prometheus, Alertmanager, and Grafana. Alloy follows the stdout
+of the stack containers and writes it to Loki. The local stack is for
 inspection, not for a production SLO. See [SLOs](slo.md) (Spanish) and the
 [runbook](runbook.md) (Spanish).
 

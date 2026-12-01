@@ -198,6 +198,10 @@ jobs:
             fi
           done
           exit "$missing"
+      - name: Validate Alloy config
+        run: |
+          docker run --rm -v "$PWD/observability/alloy:/cfg:ro" \
+            --entrypoint /bin/alloy grafana/alloy:v1.5.1 fmt -t /cfg/config.alloy
       - name: Validate nginx config
         run: |
           bash scripts/gen-dev-certs.sh
@@ -238,6 +242,32 @@ jobs:
             curl -fsS "${auth[@]}" "http://127.0.0.1:3005/api/dashboards/uid/$uid" \
               | jq -e --arg uid "$uid" '.dashboard.uid == $uid'
           done
+      - name: Loki log pipeline smoke
+        run: |
+          compose=(docker compose -f docker-compose.yml -f docker-compose.observability.yml)
+          "${compose[@]}" up -d --wait --wait-timeout 180 loki alloy
+          curl -fsS http://127.0.0.1:3100/ready
+          # Alloy solo sigue contenedores de la red del stack; el contenedor de
+          # prueba se conecta a esa misma red para que el pipeline lo vea.
+          network=$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' "$("${compose[@]}" ps -q alloy)")
+          test -n "$network"
+          docker run --rm -d --name ci-loki-smoke --network "$network" alpine:3.20 \
+            sh -c 'sleep 5; echo "hola-loki-ci"; sleep 30'
+          found=0
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3100/loki/api/v1/label/service/values \
+              | jq -e '.data | index("ci-loki-smoke")' >/dev/null; then
+              found=1
+              break
+            fi
+            sleep 2
+          done
+          test "$found" -eq 1
+          # La etiqueta debe tener una línea consultable, no solo existir.
+          curl -fsS -G http://127.0.0.1:3100/loki/api/v1/query_range \
+            --data-urlencode 'query={service="ci-loki-smoke"}' --data-urlencode 'limit=1' \
+            | jq -e '.data.result | length > 0'
+          docker rm -f ci-loki-smoke >/dev/null 2>&1 || true
       - name: Stop observability smoke stack
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.observability.yml down -v

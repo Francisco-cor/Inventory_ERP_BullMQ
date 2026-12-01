@@ -1,0 +1,91 @@
+// Recolector de logs del stack: stdout de los contenedores Docker → Loki.
+//
+// Loki solo almacena lo que recibe; el overlay de observabilidad lo
+// provisionaba como datasource y los dashboards lo consultaban, pero no había
+// ningún pipeline de escritura. Alloy usa la API de Docker (socket montado en
+// solo lectura) para seguir el stdout/stderr de cada contenedor.
+//
+// Etiquetas:
+//   - service: nombre del servicio de Compose (`svc-ordenes`, `nginx`, ...) o,
+//     para contenedores fuera de Compose (`docker run ...`), el nombre del
+//     contenedor. Es la etiqueta que consultan los paneles y el runbook
+//     (`{service=~"svc-.*"}`).
+//   - container: nombre completo del contenedor, útil para desambiguar
+//     réplicas del mismo servicio.
+//   - project: proyecto de Compose, cuando existe.
+//
+// Loki y Alloy se descartan a propósito: enviar sus propios logs de ingesta a
+// Loki realimenta el pipeline y añade ruido al panel de logs de la aplicación.
+
+discovery.docker "stack" {
+	host             = "unix:///var/run/docker.sock"
+	refresh_interval = "2s"
+}
+
+discovery.relabel "logs" {
+	targets = []
+
+	// Solo contenedores del stack: la red de Compose se llama
+	// `<proyecto>_erp-internal`. Así el recolector no ingiere logs de otros
+	// contenedores del host (ni de la base de datos de otro proyecto).
+	rule {
+		source_labels = ["__meta_docker_network_name"]
+		regex         = ".*_erp-internal$"
+		action        = "keep"
+	}
+
+	// Contenedores arrancados por Compose: el nombre del servicio es estable y
+	// no depende del proyecto ni del índice de réplica (`inventory-erp-svc-ordenes-1`).
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		regex         = "(.+)"
+		target_label  = "service"
+		replacement   = "$1"
+	}
+
+	// Fallback para contenedores ajenos a Compose: quita la barra inicial del
+	// nombre (`/mi-contenedor` → `mi-contenedor`). Si la regla anterior ya fijó
+	// `service`, el patrón no casa y el valor se conserva.
+	rule {
+		source_labels = ["service", "__meta_docker_container_name"]
+		regex         = ";/(.+)"
+		target_label  = "service"
+		replacement   = "$1"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_name"]
+		regex         = "/(.+)"
+		target_label  = "container"
+		replacement   = "$1"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+		regex         = "(.+)"
+		target_label  = "project"
+		replacement   = "$1"
+	}
+
+	// Sin realimentación: ni el almacén ni el recolector se envían a sí mismos.
+	rule {
+		source_labels = ["service"]
+		regex         = "(loki|alloy)"
+		action        = "drop"
+	}
+}
+
+loki.source.docker "stack" {
+	host             = "unix:///var/run/docker.sock"
+	targets          = discovery.docker.stack.targets
+	relabel_rules    = discovery.relabel.logs.rules
+	labels           = {job = "docker"}
+	forward_to       = [loki.write.local.receiver]
+	refresh_interval = "2s"
+}
+
+loki.write "local" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}

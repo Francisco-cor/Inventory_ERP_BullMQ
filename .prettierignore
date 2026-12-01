@@ -15,3 +15,5 @@ docs/screenshots
 backups
 openapi
 nginx/certs
+# Alloy has its own formatter (`alloy fmt`); Prettier has no Alloy parser.
+observability/alloy/config.alloy

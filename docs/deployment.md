@@ -26,7 +26,8 @@ The development file [`docker-compose.dev.yml`](../docker-compose.dev.yml) mount
 runs the services with `tsx watch`. It publishes the service ports on the host and the dashboard on
 3000 and 5173. The observability file
 [`docker-compose.observability.yml`](../docker-compose.observability.yml) adds Prometheus,
-Alertmanager, Grafana, Loki, Tempo, and the OpenTelemetry collector. The external-secrets overlays
+Alertmanager, Grafana, Loki, Tempo, the OpenTelemetry collector, and Grafana Alloy (the Docker log
+collector that feeds Loki). The external-secrets overlays
 replace plain secret values with `*_FILE` variables. The production overlay
 [`docker-compose.prod.yml`](../docker-compose.prod.yml) removes the demo certificate generator,
 stops publishing PostgreSQL and Redis on the host, requires external secrets, and mounts real
@@ -43,6 +44,7 @@ Host port map:
 | 5433 to 5436           | PostgreSQL    | Bound to `127.0.0.1`, one port per data service.                                                                               |
 | 6379                   | Redis         | Bound to `127.0.0.1`.                                                                                                          |
 | 9090, 9093, 3100, 3200 | observability | Prometheus, Alertmanager, Loki, Tempo. Bound to `127.0.0.1`.                                                                   |
+| 12345                  | Alloy         | Log collector UI. Bound to `127.0.0.1`.                                                                                        |
 | 3005                   | Grafana       | Observability overlay. This collides with the dev `svc-auth` host port; do not run both stacks at once, or change one mapping. |
 | 4317, 4318             | OTLP          | Collector gRPC and HTTP.                                                                                                       |
 | 8888, 8889             | collector     | pprof and collector metrics.                                                                                                   |
@@ -181,6 +183,7 @@ URLs:
 - Grafana: <http://127.0.0.1:3005> (user `admin`, password from `GRAFANA_ADMIN_PASSWORD`)
 - Alertmanager: <http://127.0.0.1:9093>
 - Loki: <http://127.0.0.1:3100/ready>
+- Alloy: <http://127.0.0.1:12345> (log collection pipeline; see [runbook](runbook.md#logs-json-estructurados))
 - Tempo: <http://127.0.0.1:3200/status>
 
 There is no `admin/admin` default. Compose fails to start Grafana if `GRAFANA_ADMIN_PASSWORD` is

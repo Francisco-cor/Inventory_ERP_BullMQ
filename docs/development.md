@@ -64,7 +64,7 @@ services/
   svc-auth/               dashboard login and sessions
 dashboard/                React 18 + Vite SPA, separate npm project
 nginx/                    edge config and local certificate generator
-observability/            Prometheus, Alertmanager, Grafana, Loki, Tempo, OTel
+observability/            Prometheus, Alertmanager, Grafana, Loki, Tempo, OTel, Alloy
 tests/
   e2e/                    Jest + Supertest flow tests
   integration/            testcontainers tests live under services/*/test

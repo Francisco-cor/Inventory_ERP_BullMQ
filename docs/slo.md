@@ -62,6 +62,9 @@ up{job=~"svc-(productos|ordenes|stock|obs)"}
 
 ### Logs (Loki)
 
+Grafana Alloy (in the observability overlay) tails the stdout of every container on the stack
+network and writes it to Loki with a `service` label derived from the Compose service name.
+
 ```logql
 {service=~"svc-.*"} |= "error" | json | line_format "{{.time}} {{.service}} {{.msg}} correlation={{.correlationId}}"
 {service="svc-obs"} |= "orden.creada" | json | correlationId="..."

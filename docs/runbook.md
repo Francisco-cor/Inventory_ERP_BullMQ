@@ -677,9 +677,15 @@ curl -s http://127.0.0.1:9090/api/v1/targets | jq '.data.activeTargets[] | {job:
 docker compose logs svc-obs | grep correlationId
 curl -s http://localhost:3001/metrics | head
 
-# Loki (si se envían logs vía Promtail o OTEL)
+# Loki: Alloy (docker-compose.observability.yml) envía el stdout de los
+# contenedores del stack con la etiqueta `service`; no hace falta Promtail.
+curl -s "http://127.0.0.1:3100/loki/api/v1/label/service/values" | jq .
 curl -G -s "http://127.0.0.1:3100/loki/api/v1/query_range" --data-urlencode 'query={service="svc-obs"}' | jq .
 # Grafana Explore → Loki → {service="svc-obs"} |= "error" | json
+
+# Si el panel está vacío: comprobar que Alloy está arriba y siguiendo targets.
+docker compose -f docker-compose.yml -f docker-compose.observability.yml logs --tail=50 alloy
+curl -s http://127.0.0.1:12345/api/v0/web/components | jq '.[] | select(.name=="loki.source.docker") | .health'
 ```
 
 ### Traces OTEL
