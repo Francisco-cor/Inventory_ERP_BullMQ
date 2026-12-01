@@ -11,6 +11,7 @@ import type { PoolClient } from "pg";
 import { pool, rollbackTransaction } from "../db/pool.js";
 import { eventBus } from "./bus.js";
 import { broadcast } from "../sse/broker.js";
+import { assertExpectedSource } from "./source-guard.js";
 
 const log = createLogger({ service: "svc-obs" });
 
@@ -116,6 +117,7 @@ async function storeEvent(
 
 async function onOrdenCreada(event: DomainEvent<OrdenCreadaPayload>): Promise<void> {
   validateOrThrow(OrdenCreadaSchema, event.payload, event.name);
+  assertExpectedSource(event);
   await storeEvent(event, async (client) => {
     await client.query(
       `INSERT INTO ordenes_sla (orden_id, creada_en)
@@ -133,6 +135,7 @@ async function onOrdenCreada(event: DomainEvent<OrdenCreadaPayload>): Promise<vo
 // resolved order as pending.
 async function onOrdenConfirmada(event: DomainEvent<OrdenConfirmadaPayload>): Promise<void> {
   validateOrThrow(OrdenConfirmadaSchema, event.payload, event.name);
+  assertExpectedSource(event);
   await storeEvent(event, async (client) => {
     await client.query(
       `INSERT INTO ordenes_sla (orden_id, creada_en, estado_sla, resuelta_en)
@@ -147,6 +150,7 @@ async function onOrdenConfirmada(event: DomainEvent<OrdenConfirmadaPayload>): Pr
 
 async function onOrdenCancelada(event: DomainEvent<OrdenCanceladaPayload>): Promise<void> {
   validateOrThrow(OrdenCanceladaSchema, event.payload, event.name);
+  assertExpectedSource(event);
   await storeEvent(event, async (client) => {
     await client.query(
       `INSERT INTO ordenes_sla (orden_id, creada_en, estado_sla, resuelta_en)
@@ -160,6 +164,7 @@ async function onOrdenCancelada(event: DomainEvent<OrdenCanceladaPayload>): Prom
 }
 
 async function onSlaWarning(event: DomainEvent): Promise<void> {
+  assertExpectedSource(event);
   const parsed = SlaWarningSchema.safeParse(event.payload);
   if (!parsed.success) {
     throw new Error(`ValidationError: payload inválido para ${event.name}`);
@@ -174,6 +179,7 @@ async function onSlaWarning(event: DomainEvent): Promise<void> {
 
 // Generic handler for all other events (just store + broadcast)
 async function onAnyEvent(event: DomainEvent): Promise<void> {
+  assertExpectedSource(event);
   if (!event.payload || typeof event.payload !== "object") {
     throw new Error(`ValidationError: payload inválido para ${event.name}: debe ser objeto`);
   }

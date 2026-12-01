@@ -29,6 +29,11 @@ const migrations = [
     file: "007_retention_indexes.sql",
     downFile: "007_retention_indexes_down.sql",
   },
+  {
+    version: "008_ordenes_sla_retention",
+    file: "008_ordenes_sla_retention.sql",
+    downFile: "008_ordenes_sla_retention_down.sql",
+  },
 ];
 
 const migrator = createMigrator({ migrations, migrationsDir, lockKey: 1004 });
