@@ -141,12 +141,6 @@ function queueName(service: ServiceName): string {
   return `events-${service}`;
 }
 
-export function registerService(service: ServiceName): void {
-  if (!ALL_SERVICES_DEFAULT.includes(service)) {
-    ALL_SERVICES_DEFAULT.push(service);
-  }
-}
-
 // Retries must outlive a transient consumer outage (DB failover, deploy).
 // 10 attempts with exponential backoff spans roughly 8.5 minutes before a job
 // is declared failed; the outbox keeps its own lease/retry state and the
