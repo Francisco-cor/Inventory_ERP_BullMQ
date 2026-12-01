@@ -126,15 +126,11 @@ export function createDbPool(options: DbPoolOptions): DbPool {
     log.error({ err }, "[db] unexpected error on idle client");
   });
 
-  rawPool.on("connect", (client) => {
-    // One query avoids concurrent queries on the same client (rejected by pg 9).
-    void client
-      .query(
-        `SET statement_timeout = '${Number(process.env.DB_STATEMENT_TIMEOUT_MS ?? 5000)}';
-         SET idle_in_transaction_session_timeout = '${Number(process.env.DB_IDLE_TX_TIMEOUT_MS ?? 30000)}'`
-      )
-      .catch((err) => log.error({ err }, "[db] failed to set session timeouts"));
-  });
+  // Session timeouts are set by the Pool options above (`statement_timeout`,
+  // `idle_in_transaction_session_timeout`). A second fire-and-forget `SET` on
+  // every `connect` raced with the first query of the request and made pg warn
+  // "client.query() when the client is already executing a query"; under load
+  // that protocol interleaving can stall a later COMMIT.
 
   async function waitForDatabase(
     retries = waitRetries,
