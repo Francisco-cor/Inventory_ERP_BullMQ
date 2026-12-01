@@ -37,6 +37,11 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run format:check
+      - name: Lint GitHub Actions workflows
+        # shellcheck is disabled: the existing inline scripts predate this
+        # check and its shell-style warnings would fail the job for unrelated
+        # reasons. Workflow syntax and expressions are still validated.
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.7 -shellcheck=
 
   type-check:
     name: Type Check
@@ -418,6 +423,32 @@ jobs:
           k6 run --vus 5 --duration 30s tests/load/stock-contention.js
           --env ERP_BASE_URL=https://localhost --env ERP_API_KEY="${ADMIN_API_KEY}"
 
+  k8s:
+    name: Kubernetes Manifests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Render base and overlays
+        run: |
+          for target in base overlays/local overlays/prod; do
+            kubectl kustomize "deploy/k8s/$target" > "/tmp/k8s-$(basename "$target").yaml"
+            test -s "/tmp/k8s-$(basename "$target").yaml"
+          done
+          # The base and the prod overlay must agree on the release image scheme.
+          kubectl kustomize deploy/k8s/base \
+            | grep -q 'image: ghcr.io/example/inventory-erp/svc-productos:1.0.0'
+          kubectl kustomize deploy/k8s/overlays/prod \
+            | grep -q 'image: ghcr.io/example/inventory-erp/svc-productos:1.0.0'
+      - name: Validate with kubeconform
+        run: |
+          for target in base overlays/local overlays/prod; do
+            echo "== $target"
+            kubectl kustomize "deploy/k8s/$target" \
+              | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 \
+                  -strict -summary -kubernetes-version 1.30.0
+          done
+
   audit:
     name: Dependency Audit (critical)
     runs-on: ubuntu-latest
@@ -431,3 +462,7 @@ jobs:
       - run: npm ci
       # audit-level=critical: las advisories high/moderate conocidas no bloquean el PR.
       - run: npm audit --omit=dev --audit-level=critical
+      - name: Install dashboard dependencies
+        run: npm --prefix dashboard ci
+      - name: Audit dashboard production dependencies
+        run: npm --prefix dashboard audit --omit=dev --audit-level=critical
