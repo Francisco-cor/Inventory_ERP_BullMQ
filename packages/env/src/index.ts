@@ -61,6 +61,9 @@ const BaseEnvSchema = z
     // Permite rotar sin cortar el servicio manteniendo dos claves activas.
     API_KEYS: z.string().optional(),
     CORS_ORIGIN: z.string().optional(),
+    // Bypass de autenticación SOLO para desarrollo local: exige flag positivo
+    // además de NODE_ENV=development y ausencia de claves/JWT. Default: false.
+    ALLOW_DEV_AUTH: z.enum(["true", "false"]).default("false"),
     JWT_SECRET: z.string().min(32, "JWT_SECRET debe tener al menos 32 caracteres").optional(),
     SESSION_TTL_SECONDS: z.coerce.number().int().min(300).max(604_800).default(28_800),
     // "false" solo para desarrollo sin TLS; en producción el default es true.
@@ -168,6 +171,8 @@ export const AuthEnvSchema = z
     ADMIN_API_KEY: z.string().optional(),
     API_KEYS: z.string().optional(),
     CORS_ORIGIN: z.string().optional(),
+    // Mismo flag que los servicios: el bypass solo existe en development.
+    ALLOW_DEV_AUTH: z.enum(["true", "false"]).default("false"),
     JWT_SECRET: z.string().min(32, "JWT_SECRET debe tener al menos 32 caracteres").optional(),
     SESSION_TTL_SECONDS: z.coerce.number().int().min(300).max(604_800).default(28_800),
     SESSION_COOKIE_SECURE: z.enum(["true", "false"]).optional(),

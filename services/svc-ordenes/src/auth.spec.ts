@@ -6,6 +6,8 @@ const originalApiKey = process.env.ADMIN_API_KEY;
 const originalApiKeys = process.env.API_KEYS;
 const originalJwtSecret = process.env.JWT_SECRET;
 const originalCookieSecure = process.env.SESSION_COOKIE_SECURE;
+const originalNodeEnv = process.env.NODE_ENV;
+const originalAllowDevAuth = process.env.ALLOW_DEV_AUTH;
 
 afterEach(() => {
   if (originalApiKey === undefined) delete process.env.ADMIN_API_KEY;
@@ -16,6 +18,10 @@ afterEach(() => {
   else process.env.JWT_SECRET = originalJwtSecret;
   if (originalCookieSecure === undefined) delete process.env.SESSION_COOKIE_SECURE;
   else process.env.SESSION_COOKIE_SECURE = originalCookieSecure;
+  if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = originalNodeEnv;
+  if (originalAllowDevAuth === undefined) delete process.env.ALLOW_DEV_AUTH;
+  else process.env.ALLOW_DEV_AUTH = originalAllowDevAuth;
 });
 
 async function buildApp() {
@@ -107,6 +113,65 @@ describe("admin authentication", () => {
       headers: { cookie: `erp_session=${"x".repeat(20)}` },
     });
     expect(tampered.statusCode).toBe(401);
+    await app.close();
+  });
+});
+
+describe("development auth bypass", () => {
+  function configureDevEnvironment() {
+    process.env.NODE_ENV = "development";
+    delete process.env.ADMIN_API_KEY;
+    delete process.env.API_KEYS;
+    delete process.env.JWT_SECRET;
+  }
+
+  it("fails closed in development when ALLOW_DEV_AUTH is not true", async () => {
+    configureDevEnvironment();
+    delete process.env.ALLOW_DEV_AUTH;
+    const app = await buildApp();
+
+    const response = await app.inject({ method: "GET", url: "/admin/docs" });
+
+    expect(response.statusCode).toBe(401);
+    await app.close();
+  });
+
+  it("grants admin only with an explicit ALLOW_DEV_AUTH=true", async () => {
+    configureDevEnvironment();
+    process.env.ALLOW_DEV_AUTH = "true";
+    const app = await buildApp();
+
+    const response = await app.inject({ method: "GET", url: "/admin/docs" });
+
+    expect(response.statusCode).toBe(200);
+    await app.close();
+  });
+
+  it("ignores the flag outside NODE_ENV=development (staging without NODE_ENV)", async () => {
+    process.env.NODE_ENV = "staging";
+    process.env.ALLOW_DEV_AUTH = "true";
+    delete process.env.ADMIN_API_KEY;
+    delete process.env.API_KEYS;
+    delete process.env.JWT_SECRET;
+    const app = await buildApp();
+
+    const response = await app.inject({ method: "GET", url: "/read" });
+
+    expect(response.statusCode).toBe(401);
+    await app.close();
+  });
+
+  it("never enables the bypass in production, even with the flag", async () => {
+    process.env.NODE_ENV = "production";
+    process.env.ALLOW_DEV_AUTH = "true";
+    delete process.env.ADMIN_API_KEY;
+    delete process.env.API_KEYS;
+    delete process.env.JWT_SECRET;
+    const app = await buildApp();
+
+    const response = await app.inject({ method: "GET", url: "/read" });
+
+    expect(response.statusCode).toBe(401);
     await app.close();
   });
 });

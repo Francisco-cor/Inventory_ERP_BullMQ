@@ -101,3 +101,24 @@ describe("file-backed environment secrets", () => {
     expect(() => validateEnv({ ...base, ERP_CURRENCY: "ZZZ" })).toThrow(/ERP_CURRENCY/);
   });
 });
+
+describe("ALLOW_DEV_AUTH", () => {
+  const base = {
+    DATABASE_URL: "postgres://user:pass@db:5432/db",
+    NODE_ENV: "development" as const,
+  };
+
+  it("defaults to false", () => {
+    expect(validateEnv(base).ALLOW_DEV_AUTH).toBe("false");
+  });
+
+  it("accepts an explicit true/false", () => {
+    expect(validateEnv({ ...base, ALLOW_DEV_AUTH: "true" }).ALLOW_DEV_AUTH).toBe("true");
+    expect(validateEnv({ ...base, ALLOW_DEV_AUTH: "false" }).ALLOW_DEV_AUTH).toBe("false");
+  });
+
+  it("rejects values that are not the exact strings true/false", () => {
+    expect(() => validateEnv({ ...base, ALLOW_DEV_AUTH: "yes" })).toThrow(/ALLOW_DEV_AUTH/);
+    expect(() => validateEnv({ ...base, ALLOW_DEV_AUTH: "1" })).toThrow(/ALLOW_DEV_AUTH/);
+  });
+});
